@@ -1,0 +1,14 @@
+/dist/
+bin/
+obj/
+備份/
+物品專案*.json
+*.exe
+*.dll
+*.zip
+*.dat
+*.DAT
+*.sav
+*.SAV
+*.log
+.env*
