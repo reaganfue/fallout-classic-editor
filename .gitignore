@@ -12,3 +12,9 @@ obj/
 *.SAV
 *.log
 .env*
+!/translations/fallout-1/Fallout_1_ZH-Hant_Steam-300289.zip
+!/translations/fallout-2/Fallout_2_ZH-Hant_Steam-303136.zip
+!/extras/狗肉/啟用超狗.exe
+!/extras/狗肉/恢復原版狗肉.exe
+!/extras/物品設計範例/物品專案.json
+!/extras/物品設計範例/物品專案-二代.json

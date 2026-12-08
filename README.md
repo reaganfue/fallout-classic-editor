@@ -1,11 +1,28 @@
-# Fallout 存檔與物品編輯器
+# 《異塵餘生 1、2》存檔與物品修改器・繁中整合包
 
-這是 Windows 上的獨立存檔與物品編輯器，支援《Fallout》和《Fallout 2》的繁體中文 Community Edition。可切換兩代遊戲、修改存檔與背包，並設計、套用和移除自訂武器、防具及彈藥。移除已套用項目時會檢查存檔和地圖引用並保留已發出的 PID。
+一個 Windows 修改器支援兩代遊戲。在視窗上方切換 **Fallout** 與 **Fallout 2**，即可編輯對應的繁中 Community Edition 存檔、背包和自訂物品。首次安裝繁中時，請在同一個視窗選取該代專用的中文包。
 
-## 建置與還原
+## 下載與啟動
 
-在 Windows PowerShell 開啟專案目錄並執行 `.\build.ps1`。工具會使用 Windows 的 .NET Framework C# 編譯器，並在 `dist` 產生「Fallout存檔與物品編輯器-刪除功能版.exe」。編譯輸出可攜，不需外部啟動器。
+1. 登入可存取此私人專案的 GitHub 帳號，點 **Code → Download ZIP**。[下載完整專案 ZIP](https://github.com/reaganfue/fallout-classic-editor/archive/refs/heads/main.zip)
+2. 在 Windows 對 ZIP 按右鍵選 **全部解壓縮**，選一個可寫入、方便保留的資料夾。
+3. 進入解壓後含有本說明的資料夾，雙擊 **啟動修改器.cmd**。首次啟動會用 Windows 內建的 .NET Framework 編譯器建置修改器，之後直接開啟。兩份中文包都在下載檔裡。
 
-遊戲、繁中 CE、個人物品專案 JSON 和遊戲存檔由本機安裝或備份提供。還原時先備妥相配的 CE、MOD 和專案 JSON，再依使用說明套用。
+## 依目前的安裝狀況開始
 
-- [繁體中文使用與重灌說明](docs/使用說明.txt)
+| 你要做的事 | 操作 |
+| --- | --- |
+| 已有繁中 CE，要改存檔 | 在上方選代別，核對「遊戲資料夾」，再於「存檔」選槽位。寫入前先關閉遊戲。 |
+| 安裝或更新一代繁中 | 開「繁中安裝與說明」，選一代，指定含 `FALLOUTW.EXE` 的 Steam 根目錄。適用 App 38400、Build 300289。 |
+| 安裝或更新二代繁中 | 在同一頁選二代，指定含 `fallout2.exe` 的 Steam 根目錄。適用 App 38410、Build 303136。 |
+| 設計或加入自訂裝備 | 在「物品設計」選模板，儲存設計後可套用到遊戲或加入指定存檔。 |
+
+安裝中文包會核對 SHA-256、安裝後驗證檔案，並為所選遊戲設定 Steam 啟動選項。第一次設定可能關閉並重開 Steam。選擇資料夾後，畫面會列出目標路徑供確認。修改器讀取的繁中目錄分別是遊戲目錄下的 `Fallout_ZH_Hant` 和 `Fallout2_ZH_Hant`。
+
+## 使用說明與隨附工具
+
+- [整合使用說明](docs/整合使用說明.txt)涵蓋下載、安裝、編輯、驗證、還原及更新。也可從修改器直接開啟。
+- [修改器完整操作](docs/使用說明.txt)說明背包、技能、特長、物品設計、刪除與存檔復原。
+- 各代另附版本資訊、授權來源與原有的一鍵安裝步驟。[一代繁中包](translations/fallout-1/README_一鍵安裝.md) · [二代繁中包](translations/fallout-2/README_一鍵安裝.md)
+- `extras/狗肉/` 收錄一代狗肉設定切換工具。`extras/物品設計範例/` 收錄兩代共五件裝備設計及使用方式。
+- 兩代的繁中校訂背景可見[一代紀錄](docs/校訂/fallout-1.md)、[二代紀錄](docs/校訂/fallout-2.md)及[術語來源](docs/校訂/terminology.md)。

@@ -287,6 +287,7 @@ namespace FalloutItemEditor
             sections.AccessibleName = "編輯功能";
             sections.TabPages.Add(savePage);
             sections.TabPages.Add(workshopPage);
+            TranslationPage.AddTo(sections);
             shell.Controls.Add(sections, 0, 3);
 
             saveView.Dock = DockStyle.Fill;

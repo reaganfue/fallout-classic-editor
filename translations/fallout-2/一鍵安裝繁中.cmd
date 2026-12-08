@@ -1,0 +1,31 @@
+@echo off
+setlocal DisableDelayedExpansion
+set "FALLOUT2_INSTALL_ROOT=%~dp0"
+set "FALLOUT2_INSTALL_ENTRY=%~f0"
+set "FALLOUT2_PACKAGE_SHA=692bdead11f24ad3886a68ad3b6a80a95c9f5d3113e24f27e842fbfa05defc94"
+set "FALLOUT2_TEST_ARGS="
+set "PSModulePath=%SystemRoot%\System32\WindowsPowerShell\v1.0\Modules;%PSModulePath%"
+if /i "%~1"=="--skip-steam" set "FALLOUT2_TEST_ARGS=--skip-steam"
+if /i "%~2"=="--skip-steam" set "FALLOUT2_TEST_ARGS=--skip-steam"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
+    "$ErrorActionPreference='Stop'; $root=[IO.DirectoryInfo]::new($env:FALLOUT2_INSTALL_ROOT).FullName.TrimEnd([char]92);" ^
+    "foreach($name in @('fallout2.exe','master.dat','critter.dat','patch000.dat')) { if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw 'Place the installer and ZIP in the Fallout 2 game folder.' } };" ^
+    "$zip=Join-Path $root 'Fallout_2_ZH-Hant_Steam-303136.zip'; $unpack=$env:FALLOUT2_PACKAGE_SHA -ne 'embedded' -and (Test-Path -LiteralPath $zip -PathType Leaf);" ^
+    "$child=Join-Path $root 'Fallout_2_ZH-Hant\install.ps1';" ^
+    "if($unpack) { $hash=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead($zip); try { $actual=[BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $hash.Dispose() }; if($actual -ine $env:FALLOUT2_PACKAGE_SHA) { throw 'Fallout 2 ZIP does not match this installer or was damaged.' } } elseif(!(Test-Path -LiteralPath $child -PathType Leaf)) { throw 'Place the matching Fallout_2_ZH-Hant ZIP next to this installer, or extract the whole package.' };" ^
+    "$probe=Join-Path $root ('.fallout-2-zh-write-'+[guid]::NewGuid().ToString('N')); try { $test=[IO.FileStream]::new($probe,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None,1,[IO.FileOptions]::DeleteOnClose); $test.Dispose() } catch [UnauthorizedAccessException] {" ^
+    "if(([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw };" ^
+    "if($env:FALLOUT2_INSTALL_ENTRY.Contains([char]37)) { throw 'This protected folder needs administrator permission. Run the installer as administrator.' };" ^
+    "$argsLine='/d /v:off /c call '+[char]34+$env:FALLOUT2_INSTALL_ENTRY+[char]34+' --elevated '+$env:FALLOUT2_TEST_ARGS;" ^
+    "$run=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $argsLine -Verb RunAs -Wait -PassThru; exit $run.ExitCode };" ^
+    "$staging=$null; try { if($unpack){ $parent=(Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName; $staging=Join-Path $parent ('Fallout2-ZH-Hant-'+[guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($staging);" ^
+    "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip,$staging); $child=Join-Path $staging 'Fallout_2_ZH-Hant\install.ps1' };" ^
+    "$runArgs=@('-NoProfile','-File',$child,'-GameDir',$root); if($env:FALLOUT2_TEST_ARGS) { $runArgs+='-SkipSteam' };" ^
+    "& (Join-Path $PSHOME 'powershell.exe') @runArgs; exit $LASTEXITCODE } finally { if($staging){ $entry=Get-Item -LiteralPath $staging -Force -ErrorAction SilentlyContinue;" ^
+    "if($entry -and $entry.PSIsContainer -and $entry.Parent.FullName -eq $parent -and $entry.Name -match '^Fallout2-ZH-Hant-[0-9a-f]{32}$' -and !($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { try { [IO.Directory]::Delete($entry.FullName,$true) } catch { Write-Warning ('Temporary installer files remain at '+$entry.FullName) } } } }"
+set "FALLOUT2_INSTALL_STATUS=%errorlevel%"
+if not "%FALLOUT2_INSTALL_STATUS%"=="0" echo Fallout 2 Traditional Chinese installation returned an error.
+if /i "%~1"=="--elevated" exit /b %FALLOUT2_INSTALL_STATUS%
+if defined FALLOUT2_TEST_ARGS exit /b %FALLOUT2_INSTALL_STATUS%
+pause
+exit /b %FALLOUT2_INSTALL_STATUS%

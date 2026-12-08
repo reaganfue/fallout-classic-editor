@@ -1,0 +1,7 @@
+# Keep bundled resources byte-for-byte identical to their distribution checksums.
+/translations/** -text
+/extras/** -text
+*.cmd text eol=crlf
+/translations/**/*.cmd -text
+*.zip binary
+*.exe binary
