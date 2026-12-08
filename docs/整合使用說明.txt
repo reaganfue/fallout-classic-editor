@@ -6,29 +6,35 @@
 2. 在 Windows 對 ZIP 按右鍵選「全部解壓縮」，存到自己可以寫入的資料夾。
 3. 開啟含 README.md、src、translations 的資料夾，雙擊「啟動修改器.cmd」。
    第一次會建置修改器，完成後自動開啟。日後仍雙擊同一個檔案。
-   修改器視窗上方有 Fallout、Fallout 2 兩個選項，兩代共用同一支程式。
-4. 已裝繁中 Community Edition（CE）可直接選代別與存檔。尚未安裝的，照下面步驟選取那一代的中文包。
+4. 在上方選「遊戲平台」Steam 或 GOG，以及「遊戲版本」Fallout 或 Fallout 2。
+   「存檔」、「物品設計」和「繁中安裝與說明」都跟隨這組選擇。
 
 安裝一代或二代繁中
 
 1. 關閉遊戲並備份既有存檔、設定和自訂模組。
-2. 在修改器開「繁中安裝與說明」，點一代或二代。腳本會讀取本機 Steam 已登記的遊戲庫，
-   包含其他磁碟與自訂資料夾，並用 Steam 的安裝紀錄與遊戲檔案核對位置。
-   一代適用 App 38400、Build 300289，二代適用 App 38410、Build 303136。
-3. 核對確認視窗列出的遊戲、根目錄與繁中目錄。按「是」才開始安裝。中文包已隨專案附上，保持原本的目錄配置即可。
-4. 安裝器先核對中文包，再驗證遊戲原檔、安裝補丁並檢查結果。設定 Steam 啟動選項時可能關閉並重開 Steam，
-   請先登入要用的帳戶並結束其他 Steam 遊戲。等「安裝完成」後，再回 Steam 遊戲庫開始遊戲。
-5. 回修改器在上方選代別。若首次安裝後尚未找到資料，可重新開啟修改器，或按「瀏覽」指定繁中 CE 子資料夾。
-   一代請選 Fallout_ZH_Hant，二代請選 Fallout2_ZH_Hant。兩代存檔都在各自的 data\SAVEGAME 下。
+2. 開「繁中安裝與說明」，核對所選平台及代別後按「安裝繁中…」。
+   同一平台找到多份時，先選原版目錄，再確認。Steam 一代適用 App 38400、Build 300289，二代適用 App 38410、Build 303136。
+3. 安裝器先核對中文包，再驗證原版檔案並安裝。Steam 在設定啟動選項時可能重開 Steam。
+4. 回到「存檔」。若繁中目錄尚未顯示，可以按「重新偵測」或「瀏覽」，選擇當前平台的繁中 CE 路徑。
+   一代是 Fallout_ZH_Hant，二代是 Fallout2_ZH_Hant。兩代的繁中存檔位於各自的 data\SAVEGAME。
 
-只想安裝翻譯時，可直接雙擊 translations\fallout-1 或 translations\fallout-2 內的「一鍵安裝繁中.cmd」。
-它會自動尋找該代 Steam 安裝位置。核對顯示的路徑後輸入 Y 開始，直接按 Enter 就取消。
+也可雙擊 translations\fallout-1 或 translations\fallout-2 內的「一鍵安裝繁中.cmd」。
+找到多份時，先選序號，再核對平台及路徑。輸入 Y 安裝，按 Enter 取消。
+
+在 GOG Galaxy 按「遊玩」啟動繁中
+
+安裝 GOG 繁中時會準備一代 Launch_Fallout_ZH_Hant.exe 或二代 Launch_Fallout2_ZH_Hant.exe。
+已有繁中時，選 GOG 和代別，再按「準備 Galaxy 啟動檔…」。
+在 Galaxy 選擇該代遊戲，從「管理安裝 → 設定 → 功能 → 自訂執行檔／引數」新增根目錄內的啟動檔，
+再將它設為預設執行檔。兩代各設定一次。還原繁中前，先在 Galaxy 將原版執行檔設回預設。
+也可使用遊戲根目錄原有的 Launch_Fallout_ZH_Hant.cmd 或 Launch_Fallout2_ZH_Hant.cmd 直接啟動繁中。
 
 修改存檔與裝備
 
 先關閉目標遊戲，在修改器上方確認代別與遊戲資料夾。「存檔」頁中選槽位和要改的屬性、背包或技能，
 核對角色後按「儲存存檔」，程式會備份該槽。「物品設計」可建立武器、防具或彈藥，
 也可將設計套用到遊戲或加入指定存檔。移除已套用物品時會先檢查引用。完整操作請見同資料夾的「使用說明.txt」。
+兩平台共用同代物品設計。GOG 的存檔與套用物品備份位於 備份\GOG。
 已有物品專案的人，請先備份舊程式旁的「物品專案.json」「物品專案-二代.json」和「備份」資料夾。
 本專案編譯後的 EXE 與使用中的專案位於 dist；遷移時先關閉修改器，核對目標檔後再複製。
 extras\物品設計範例 有五件可選設計。extras\狗肉 有一代的「啟用超狗」與「恢復原版狗肉」工具。
@@ -36,12 +42,15 @@ extras\物品設計範例 有五件可選設計。extras\狗肉 有一代的「�
 驗證、更新及還原
 
 從專案根目錄開啟 Windows PowerShell，即可直接使用同一支腳本。下列命令各自獨立，依需要選一條執行。
-二代請將 -Edition 改為 2。Locate 只顯示位置，Install、Verify 與 Restore 分別執行安裝、驗證與還原。
+二代請將 -Edition 改為 2。Discover 可列出相符位置，Locate 保留只查 Steam 的用法。
+Install、Verify、Restore 分別執行安裝、驗證與還原。已安裝繁中時可用 PrepareGalaxy 準備啟動檔。
 
-  .\scripts\Install-Translation.ps1 -Edition 1 -Action Locate
-  .\scripts\Install-Translation.ps1 -Edition 1 -Action Install
-  .\scripts\Install-Translation.ps1 -Edition 1 -Action Verify
-  .\scripts\Install-Translation.ps1 -Edition 1 -Action Restore
+  .\scripts\Install-Translation.ps1 -Edition 1 -Action Discover -Platform GOG
+  .\scripts\Install-Translation.ps1 -Edition 1 -Action Install -ConfirmTarget
+  .\scripts\Install-Translation.ps1 -Edition 1 -Action PrepareGalaxy -Platform GOG -GameDir 'D:\GOG Games\Fallout'
+
+有多份安裝時，驗證與還原應用 -Platform 及 -GameDir 指定對應遊戲。
+
 
 各代原有的驗證和還原工具也保留在 translations 中對應的中文 ZIP；原版一鍵安裝方式見各代 README_一鍵安裝.md。
 更新工具時先關閉修改器，將新包完整解壓到新的資料夾。保留原有 dist 內的個人物品專案、備份，以及遊戲的完整存檔槽。
@@ -50,7 +59,7 @@ extras\物品設計範例 有五件可選設計。extras\狗肉 有一代的「�
 遇到問題
 
 • 若偵測失敗，在 Steam 遊戲庫用「管理 → 瀏覽本機檔案」核對該代是否已安裝，並確認遊戲庫磁碟已連接。若有多份相符安裝，請先核對 Steam 目前使用的那一份。需要明確指定已核對的目錄時，腳本可另加 -GameDir '完整遊戲路徑'。
-• SHA-256 或原版檔案驗證失敗，請依安裝紀錄確認是哪一個檔案。重新取得相配的完整中文包與 Steam 版本後再試。
+• SHA-256 或原版檔案驗證失敗，請依安裝紀錄確認是哪一個檔案。重新取得相配的完整中文包與原版檔案後再試。
 • 遇到寫入權限問題，先確認目前帳戶可寫入所選遊戲與修改器資料夾。完整保留安裝紀錄以便查出失敗位置。
 • 若下載檔的 Windows 網際網路標記阻擋腳本，請先核對下載來源。可信的 ZIP 可在右鍵「內容」中勾「解除封鎖」再解壓。
   受組織原則管理的電腦，請依該電腦的規定執行。初次建置需要 Windows PowerShell 與 .NET Framework 4.x 的 C# 編譯器。

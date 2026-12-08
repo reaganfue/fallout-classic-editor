@@ -54,10 +54,11 @@ namespace FalloutItemEditor
         private static readonly Color Accent = Color.FromArgb(13, 112, 106);
 
         private readonly string editorRoot;
-        private readonly Dictionary<int, string> gameRoots = new Dictionary<int, string>();
+        private readonly string[,] gameRoots = new string[2, 2];
         private readonly Dictionary<int, string> projectPaths = new Dictionary<int, string>();
         private readonly List<FieldBinding> fieldBindings = new List<FieldBinding>();
         private readonly ComboBox editions = new ComboBox();
+        private readonly ComboBox platforms = new ComboBox();
         private readonly Label projectLocation = new Label();
         private readonly ToolTip projectLocationTip = new ToolTip();
         private readonly TextBox gamePath = new TextBox();
@@ -83,11 +84,22 @@ namespace FalloutItemEditor
         private readonly Button addToSaveButton;
         private readonly Button deleteProjectItemButton;
 
+        private TranslationPage translationPage;
         private int gameNumber;
+        private int platformIndex;
+        private string Platform { get { return platformIndex == 0 ? "Steam" : "GOG"; } }
         private string ProjectPath { get { return projectPaths[gameNumber]; } }
+        private string BackupRoot
+        {
+            get
+            {
+                string root = Path.Combine(Path.GetDirectoryName(ProjectPath), "備份");
+                return platformIndex == 1 ? Path.Combine(root, "GOG") : root;
+            }
+        }
         private string SaveBackupRoot
         {
-            get { return Path.Combine(Path.GetDirectoryName(ProjectPath), "備份", "存檔", GameTitle(gameNumber)); }
+            get { return Path.Combine(BackupRoot, "存檔", GameTitle(gameNumber)); }
         }
         private WorkshopProject project;
         private GameCatalog catalog;
@@ -101,8 +113,10 @@ namespace FalloutItemEditor
             string fallout2Root, string fallout2ProjectPath, int initialGame)
         {
             this.editorRoot = editorRoot;
-            gameRoots.Add(1, gameRoot);
-            gameRoots.Add(2, fallout2Root);
+            int firstPlatform = RememberArgument(1, gameRoot);
+            int secondPlatform = RememberArgument(2, fallout2Root);
+            gameNumber = initialGame;
+            platformIndex = initialGame == 1 ? firstPlatform : secondPlatform;
             projectPaths.Add(1, Path.GetFullPath(projectPath));
             projectPaths.Add(2, Path.GetFullPath(fallout2ProjectPath));
             if (String.Equals(projectPaths[1], projectPaths[2], StringComparison.OrdinalIgnoreCase))
@@ -126,11 +140,10 @@ namespace FalloutItemEditor
             BuildLayout();
             WireEvents();
 
-            gameNumber = initialGame;
             UpdateEditionDisplay();
             try
             {
-                OpenEdition(initialGame);
+                OpenEdition(initialGame, platformIndex, false);
             }
             catch (Exception ex)
             {
@@ -145,6 +158,13 @@ namespace FalloutItemEditor
             if (disposing)
                 projectLocationTip.Dispose();
             base.Dispose(disposing);
+        }
+
+        private int RememberArgument(int edition, string ceRoot)
+        {
+            int index = GameInstall.IdentifyPlatform(edition, ceRoot) == "GOG" ? 1 : 0;
+            gameRoots[index, edition - 1] = ceRoot;
+            return index;
         }
 
         private static string GameTitle(int edition)
@@ -236,12 +256,14 @@ namespace FalloutItemEditor
 
             var editionBar = new TableLayoutPanel
             {
-                ColumnCount = 2,
+                ColumnCount = 4,
                 RowCount = 1,
                 Dock = DockStyle.Fill,
                 AutoSize = true,
                 Margin = new Padding(0, 0, 0, 2)
             };
+            editionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            editionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             editionBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             editionBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             ConfigureCombo(editions);
@@ -256,13 +278,21 @@ namespace FalloutItemEditor
             projectLocation.ForeColor = Muted;
             projectLocation.TextAlign = ContentAlignment.MiddleLeft;
             projectLocation.Margin = new Padding(8, 3, 0, 3);
-            editionBar.Controls.Add(CreateLabel("遊戲版本", true), 0, 0);
-            editionBar.Controls.Add(editions, 1, 0);
+            ConfigureCombo(platforms);
+            platforms.AccessibleName = "遊戲平台";
+            platforms.Dock = DockStyle.None;
+            platforms.Anchor = AnchorStyles.Left;
+            platforms.Width = 112;
+            platforms.Items.AddRange(new object[] { "Steam", "GOG" });
+            editionBar.Controls.Add(CreateLabel("遊戲平台", true), 0, 0);
+            editionBar.Controls.Add(platforms, 1, 0);
+            editionBar.Controls.Add(CreateLabel("遊戲版本", true), 2, 0);
+            editionBar.Controls.Add(editions, 3, 0);
             shell.Controls.Add(editionBar, 0, 1);
 
             var location = new TableLayoutPanel
             {
-                ColumnCount = 3,
+                ColumnCount = 4,
                 RowCount = 1,
                 Dock = DockStyle.Fill,
                 AutoSize = true,
@@ -270,6 +300,7 @@ namespace FalloutItemEditor
             };
             location.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             location.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            location.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             location.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             gamePath.ReadOnly = true;
             gamePath.AccessibleName = "遊戲資料夾";
@@ -281,13 +312,18 @@ namespace FalloutItemEditor
             location.Controls.Add(CreateLabel("遊戲資料夾", true), 0, 0);
             location.Controls.Add(gamePath, 1, 0);
             location.Controls.Add(browse, 2, 0);
+            var detect = CreateButton("重新偵測", false);
+            detect.Click += delegate { ChangeSelection(gameNumber, platformIndex, true); };
+            location.Controls.Add(detect, 3, 0);
             shell.Controls.Add(location, 0, 2);
 
             sections.Dock = DockStyle.Fill;
             sections.AccessibleName = "編輯功能";
             sections.TabPages.Add(savePage);
             sections.TabPages.Add(workshopPage);
-            TranslationPage.AddTo(sections);
+            translationPage = TranslationPage.AddTo(sections);
+            if (translationPage != null)
+                translationPage.Installed += OnTranslationInstalled;
             shell.Controls.Add(sections, 0, 3);
 
             saveView.Dock = DockStyle.Fill;
@@ -497,6 +533,7 @@ namespace FalloutItemEditor
         private void WireEvents()
         {
             editions.SelectedIndexChanged += delegate { SwitchEdition(); };
+            platforms.SelectedIndexChanged += delegate { SwitchEdition(); };
             categories.SelectedIndexChanged += delegate { RefreshTemplates(); };
             templates.SelectedIndexChanged += delegate { UpdateControls(); };
             items.SelectedIndexChanged += delegate { SelectProject(); };
@@ -539,8 +576,11 @@ namespace FalloutItemEditor
             try
             {
                 editions.SelectedIndex = gameNumber - 1;
-                Text = "Fallout 存檔與物品編輯器 — " + GameTitle(gameNumber);
-                gamePath.Text = gameRoots[gameNumber] ?? String.Empty;
+                platforms.SelectedIndex = platformIndex;
+                Text = "Fallout 存檔與物品編輯器 — " + GameTitle(gameNumber) + "（" + Platform + "）";
+                gamePath.Text = gameRoots[platformIndex, gameNumber - 1] ?? String.Empty;
+                if (translationPage != null)
+                    translationPage.SetContext(Platform, gameNumber, gamePath.Text);
                 projectLocation.Text = "專案檔 " + Path.GetFileName(ProjectPath);
                 projectLocation.AccessibleDescription = ProjectPath;
                 projectLocationTip.SetToolTip(projectLocation, ProjectPath);
@@ -554,8 +594,15 @@ namespace FalloutItemEditor
         private void SwitchEdition()
         {
             var target = editions.SelectedItem as Choice;
-            if (updatingEdition || target == null || target.Value == gameNumber)
+            int platform = platforms.SelectedIndex;
+            if (updatingEdition || target == null || platform < 0 ||
+                (target.Value == gameNumber && platform == platformIndex))
                 return;
+            ChangeSelection(target.Value, platform, false);
+        }
+
+        private void ChangeSelection(int edition, int platform, bool redetect)
+        {
             if (!CanLeaveDraft() || !saveView.CanLeaveDocument())
             {
                 UpdateEditionDisplay();
@@ -563,7 +610,7 @@ namespace FalloutItemEditor
             }
             try
             {
-                OpenEdition(target.Value);
+                OpenEdition(edition, platform, redetect);
             }
             catch (Exception ex)
             {
@@ -572,7 +619,7 @@ namespace FalloutItemEditor
             }
         }
 
-        private void OpenEdition(int edition)
+        private void OpenEdition(int edition, int platform, bool redetect)
         {
             WorkshopProject nextProject = null;
             string projectError = null;
@@ -587,7 +634,21 @@ namespace FalloutItemEditor
 
             GameCatalog nextCatalog = null;
             string catalogMessage = null;
-            string nextRoot = gameRoots[edition];
+            string nextRoot = gameRoots[platform, edition - 1];
+            string targetPlatform = platform == 0 ? "Steam" : "GOG";
+            if (redetect || !Directory.Exists(nextRoot))
+            {
+                List<string> roots = GameInstall.FindTranslatedRoots(targetPlatform, edition);
+                if (roots.Count > 1 && !roots.Contains(nextRoot, StringComparer.OrdinalIgnoreCase))
+                {
+                    nextRoot = null;
+                    catalogMessage = "找到多份 " + targetPlatform + " 繁中安裝。請按「瀏覽」選擇資料夾。";
+                }
+                else if (roots.Count == 1)
+                    nextRoot = roots[0];
+                else if (!Directory.Exists(nextRoot))
+                    nextRoot = null;
+            }
             if (Directory.Exists(nextRoot))
             {
                 try
@@ -600,16 +661,19 @@ namespace FalloutItemEditor
                 }
             }
 
+            string reopeningSlot = catalog != null && nextCatalog != null && edition == gameNumber &&
+                platform == platformIndex && String.Equals(catalog.GameRoot, nextCatalog.GameRoot,
+                    StringComparison.OrdinalIgnoreCase) ? saveView.CurrentSlotId : null;
             gameNumber = edition;
+            platformIndex = platform;
             project = nextProject;
             catalog = nextCatalog;
-            if (catalog != null)
-                gameRoots[edition] = catalog.GameRoot;
+            gameRoots[platform, edition - 1] = catalog == null ? nextRoot : catalog.GameRoot;
             UpdateEditionDisplay();
             RefreshProjects(0);
             LoadDraft(null, false);
             RefreshTemplates();
-            saveView.UseCatalog(catalog, SaveBackupRoot, catalogMessage);
+            saveView.UseCatalog(catalog, SaveBackupRoot, catalogMessage, reopeningSlot);
             if (projectError != null)
                 SetStatus(projectError, true);
             else if (catalog != null)
@@ -617,14 +681,31 @@ namespace FalloutItemEditor
             else if (catalogMessage != null)
                 SetStatus(catalogMessage, true);
             else
-                SetStatus("請按「瀏覽」選擇 " + GameTitle(gameNumber) + " 的繁中 CE 資料夾。", false);
+                SetStatus("找不到 " + Platform + " 的 " + GameTitle(gameNumber) +
+                    " 繁中資料夾。可按「瀏覽」或到「繁中安裝與說明」安裝。", false);
+        }
+
+        private void OnTranslationInstalled(string platform, int edition, string gameRoot)
+        {
+            if (platform != Platform || edition != gameNumber || !CanLeaveDraft() || !saveView.CanLeaveDocument())
+                return;
+
+            string ceRoot = Path.Combine(gameRoot, edition == 1 ? "Fallout_ZH_Hant" : "Fallout2_ZH_Hant");
+            try
+            {
+                BindGameFolder(LoadMatchingCatalog(ceRoot, edition));
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex);
+            }
         }
 
         private void BrowseGame()
         {
             using (var dialog = new FolderBrowserDialog())
             {
-                dialog.Description = "選擇 " + GameTitle(gameNumber) + " 的繁中 CE 資料夾";
+                dialog.Description = "選擇 " + Platform + " 的 " + GameTitle(gameNumber) + " 繁中 CE 資料夾";
                 dialog.ShowNewFolderButton = false;
                 if (Directory.Exists(gamePath.Text))
                     dialog.SelectedPath = gamePath.Text;
@@ -634,33 +715,37 @@ namespace FalloutItemEditor
                 try
                 {
                     var loaded = LoadMatchingCatalog(dialog.SelectedPath, gameNumber);
-                    if (!CanLeaveDraft() || !saveView.CanLeaveDocument())
-                        return;
-
-                    string reopeningSlot = catalog != null &&
-                        String.Equals(catalog.GameRoot, loaded.GameRoot, StringComparison.OrdinalIgnoreCase)
-                        ? saveView.CurrentSlotId : null;
-                    catalog = loaded;
-                    gameRoots[gameNumber] = loaded.GameRoot;
-                    UpdateEditionDisplay();
-                    RefreshProjects(0);
-                    LoadDraft(null, false);
-                    RefreshTemplates();
-                    saveView.UseCatalog(catalog, SaveBackupRoot, null, reopeningSlot);
-
-                    if (project == null)
-                    {
-                        project = ProjectStore.Load(ProjectPath, gameNumber);
-                        RefreshProjects(0);
-                        UpdateControls();
-                    }
-                    ShowLoadedCatalog();
+                    if (CanLeaveDraft() && saveView.CanLeaveDocument())
+                        BindGameFolder(loaded);
                 }
                 catch (Exception ex)
                 {
                     ShowError(ex);
                 }
             }
+        }
+
+        private void BindGameFolder(GameCatalog loaded)
+        {
+            string knownPlatform = GameInstall.IdentifyPlatform(gameNumber, loaded.GameRoot);
+            if ((knownPlatform != null && knownPlatform != Platform) ||
+                String.Equals(gameRoots[1 - platformIndex, gameNumber - 1], loaded.GameRoot,
+                    StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("這份遊戲資料夾已屬於另一個平台，請先切換平台。");
+
+            string reopeningSlot = catalog != null &&
+                String.Equals(catalog.GameRoot, loaded.GameRoot, StringComparison.OrdinalIgnoreCase)
+                ? saveView.CurrentSlotId : null;
+            if (project == null)
+                project = ProjectStore.Load(ProjectPath, gameNumber);
+            catalog = loaded;
+            gameRoots[platformIndex, gameNumber - 1] = loaded.GameRoot;
+            UpdateEditionDisplay();
+            RefreshProjects(0);
+            LoadDraft(null, false);
+            RefreshTemplates();
+            saveView.UseCatalog(catalog, SaveBackupRoot, null, reopeningSlot);
+            ShowLoadedCatalog();
         }
 
         private static GameCatalog LoadMatchingCatalog(string directory, int edition)
@@ -674,7 +759,7 @@ namespace FalloutItemEditor
 
         private void ShowLoadedCatalog()
         {
-            SetStatus(String.Format("已載入 {0} 個可用模板。", catalog.Items.Count), false);
+            SetStatus(String.Format("已載入 {0} 的繁中資料，以及 {1} 個可用模板。", Platform, catalog.Items.Count), false);
         }
 
         private void RefreshTemplates()
@@ -1314,13 +1399,12 @@ namespace FalloutItemEditor
 
         private string WorkshopBackupRoot()
         {
-            string backupRoot = Path.Combine(Path.GetDirectoryName(ProjectPath), "備份");
-            return gameNumber == 2 ? Path.Combine(backupRoot, "Fallout 2") : backupRoot;
+            return gameNumber == 2 ? Path.Combine(BackupRoot, "Fallout 2") : BackupRoot;
         }
 
         private string LinkedEditorRoot()
         {
-            return gameNumber == 1 && Directory.Exists(editorRoot) ? editorRoot : null;
+            return platformIndex == 0 && gameNumber == 1 && Directory.Exists(editorRoot) ? editorRoot : null;
         }
 
         private string ApplyWorkshopFiles(GameCatalog current)

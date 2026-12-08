@@ -117,9 +117,7 @@ namespace FalloutItemEditor
             if (secondGame)
                 RequireStandardFallout2Paths(root);
 
-            string configPath = Path.Combine(root, firstGame ? "fallout.cfg" : "fallout2.cfg");
-            if (secondGame && !File.Exists(configPath))
-                configPath = Path.Combine(root, "fallout2.default.cfg");
+            string configPath = GameInstall.ConfigurationFile(firstGame ? 1 : 2, root);
             if (!File.Exists(configPath))
                 throw new InvalidDataException("找不到遊戲設定檔：" + configPath);
 

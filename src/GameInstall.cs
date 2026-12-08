@@ -42,27 +42,56 @@ public sealed class GameInstall
                 return existing;
         }
 
-        string appId = gameNumber == 1 ? "38400" : "38410";
-        string defaultGameFolder = gameNumber == 1 ? "Fallout" : "Fallout 2";
-        foreach (string library in GetSteamLibraries())
+        foreach (string folder in SteamFolders(gameNumber))
         {
-            string appFolder = GetSteamGameFolder(library, appId);
-            if (appFolder == null)
-                continue;
-            GameInstall registered = FromRoot(gameNumber, Path.Combine(appFolder, ceFolder));
-            if (registered != null)
-                return registered;
-        }
-
-        foreach (string steamPath in GetSteamRoots())
-        {
-            string knownRoot = Path.Combine(steamPath, "steamapps", "common", defaultGameFolder, ceFolder);
-            GameInstall existing = FromRoot(gameNumber, knownRoot);
-            if (existing != null)
-                return existing;
+            GameInstall discovered = FromRoot(gameNumber, Path.Combine(folder, ceFolder));
+            if (discovered != null)
+                return discovered;
         }
 
         return null;
+    }
+
+    internal static List<string> FindTranslatedRoots(string platform, int edition)
+    {
+        string ceFolder = CeFolder(edition);
+        var roots = new List<string>();
+        var steam = new HashSet<string>(SteamFolders(edition), PathComparer);
+        IEnumerable<string> locations = platform == "GOG" ? GogFolders(edition) : steam;
+        var seen = new HashSet<string>(PathComparer);
+        foreach (string location in locations)
+        {
+            string original = Normalize(location);
+            if (original == null || !seen.Add(original) || (platform == "GOG" && steam.Contains(original)))
+                continue;
+            GameInstall translated = FromRoot(edition, Path.Combine(original, ceFolder));
+            if (translated != null)
+                roots.Add(translated.GameRoot);
+        }
+        return roots;
+    }
+
+    internal static string IdentifyPlatform(int edition, string translatedRoot)
+    {
+        string parent = ParentOf(translatedRoot);
+        if (parent == null)
+            return null;
+        foreach (string folder in SteamFolders(edition))
+            if (PathComparer.Equals(parent, Normalize(folder)))
+                return "Steam";
+        if (HasGogMarker(parent, GogProductIds(edition)))
+            return "GOG";
+        foreach (string folder in GogFolders(edition))
+            if (PathComparer.Equals(parent, Normalize(folder)))
+                return "GOG";
+        return null;
+    }
+
+    internal static string ConfigurationFile(int edition, string ceRoot)
+    {
+        string name = edition == 1 ? "fallout" : "fallout2";
+        string config = Path.Combine(ceRoot, name + ".cfg");
+        return File.Exists(config) ? config : Path.Combine(ceRoot, name + ".default.cfg");
     }
 
     public static GameInstall FromRoot(int gameNumber, string root)
@@ -77,10 +106,7 @@ public sealed class GameInstall
         if (!File.Exists(exe))
             return null;
 
-        string config = Path.Combine(root, firstGame ? "fallout.cfg" : "fallout2.cfg");
-        if (!firstGame && !File.Exists(config))
-            config = Path.Combine(root, "fallout2.default.cfg");
-        Dictionary<string, string> system = ReadSystemSection(config);
+        Dictionary<string, string> system = ReadSystemSection(ConfigurationFile(gameNumber, root));
         if (system == null)
             return null;
 
@@ -158,6 +184,86 @@ public sealed class GameInstall
         return system;
     }
 
+    private static IEnumerable<string> SteamFolders(int edition)
+    {
+        string id = edition == 1 ? "38400" : "38410";
+        string defaultFolder = edition == 1 ? "Fallout" : "Fallout 2";
+        var seen = new HashSet<string>(PathComparer);
+        foreach (string library in GetSteamLibraries())
+        {
+            string folder = Normalize(GetSteamGameFolder(library, id));
+            if (Directory.Exists(folder) && seen.Add(folder))
+                yield return folder;
+        }
+        foreach (string root in GetSteamRoots())
+        {
+            string folder = Path.Combine(root, "steamapps", "common", defaultFolder);
+            if (Directory.Exists(folder) && seen.Add(folder))
+                yield return folder;
+        }
+    }
+
+    private static string[] GogProductIds(int edition)
+    {
+        return edition == 1 ? new[] { "1440148836", "1440166342", "1" }
+            : new[] { "1440151285", "1440166436", "2" };
+    }
+
+    private static IEnumerable<string> GogFolders(int edition)
+    {
+        string[] ids = GogProductIds(edition);
+        var libraries = new HashSet<string>(PathComparer);
+        AddDirectory(libraries, PathIn(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), @"GOG Galaxy\Games"));
+        AddDirectory(libraries, PathIn(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"GOG Galaxy\Games"));
+        var registered = new HashSet<string>(PathComparer);
+        foreach (RegistryHive hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+        {
+            foreach (RegistryView view in new[] { RegistryView.Registry32, RegistryView.Registry64 })
+            {
+                foreach (string id in ids)
+                {
+                    AddDirectory(registered, RegistryValue(hive, view, @"SOFTWARE\GOG.com\Games\" + id, "path"));
+                    string uninstall = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + id + "_is1";
+                    if (PathComparer.Equals(RegistryValue(hive, view, uninstall, "Publisher"), "GOG.com"))
+                        AddDirectory(registered, RegistryValue(hive, view, uninstall, "InstallLocation"));
+                }
+                AddDirectory(libraries, RegistryValue(hive, view, @"SOFTWARE\GOG.com\GalaxyClient\paths", "library"));
+            }
+        }
+
+        foreach (DriveInfo drive in DriveInfo.GetDrives())
+            if (drive.DriveType == DriveType.Fixed)
+                AddDirectory(libraries, Path.Combine(drive.Name, "GOG Games"));
+
+        string[] folders = edition == 1 ? new[] { "Fallout", "Fallout Classic" }
+            : new[] { "Fallout 2", "Fallout2", "Fallout 2 Classic" };
+        foreach (string library in libraries)
+        {
+            foreach (string name in folders)
+            {
+                string folder = Path.Combine(library, name);
+                if (HasGogMarker(folder, ids))
+                    AddDirectory(registered, folder);
+            }
+        }
+        return registered;
+    }
+
+    private static bool HasGogMarker(string folder, string[] ids)
+    {
+        foreach (string id in ids)
+            if (File.Exists(Path.Combine(folder, "goggame-" + id + ".info")))
+                return true;
+        return false;
+    }
+
+    private static void AddDirectory(HashSet<string> paths, string candidate)
+    {
+        string path = Normalize(candidate);
+        if (Directory.Exists(path))
+            paths.Add(path);
+    }
+
     private static IEnumerable<string> GetSteamLibraries()
     {
         var seen = new HashSet<string>(PathComparer);
@@ -208,9 +314,9 @@ public sealed class GameInstall
         string unqualified = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         string x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
         string[] candidates = {
-            RegistryPath(RegistryHive.CurrentUser, RegistryView.Default, "SteamPath"),
-            RegistryPath(RegistryHive.LocalMachine, RegistryView.Registry32, "InstallPath"),
-            RegistryPath(RegistryHive.LocalMachine, RegistryView.Registry64, "InstallPath"),
+            RegistryValue(RegistryHive.CurrentUser, RegistryView.Default, @"SOFTWARE\Valve\Steam", "SteamPath"),
+            RegistryValue(RegistryHive.LocalMachine, RegistryView.Registry32, @"SOFTWARE\Valve\Steam", "InstallPath"),
+            RegistryValue(RegistryHive.LocalMachine, RegistryView.Registry64, @"SOFTWARE\Valve\Steam", "InstallPath"),
             PathIn(x86, "Steam"),
             PathIn(unqualified, "Steam")
         };
@@ -224,13 +330,13 @@ public sealed class GameInstall
         }
     }
 
-    private static string RegistryPath(RegistryHive hive, RegistryView view, string name)
+    private static string RegistryValue(RegistryHive hive, RegistryView view, string key, string name)
     {
         try
         {
             using (RegistryKey registry = RegistryKey.OpenBaseKey(hive, view))
-            using (RegistryKey steam = registry.OpenSubKey(@"SOFTWARE\Valve\Steam"))
-                return steam == null ? null : steam.GetValue(name) as string;
+            using (RegistryKey entry = registry.OpenSubKey(key))
+                return entry == null ? null : entry.GetValue(name) as string;
         }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }

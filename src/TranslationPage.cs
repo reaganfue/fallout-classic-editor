@@ -2,7 +2,6 @@
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -10,140 +9,181 @@ namespace FalloutItemEditor
 {
     internal sealed class TranslationPage : TabPage
     {
-        private readonly string scriptPath;
-        private readonly string guidePath;
-        private readonly Button firstGame;
-        private readonly Button secondGame;
-        private readonly Label hint = new Label();
-        private const string Instruction = "請先關閉 Steam 遊戲，再選擇要安裝的繁中補丁。程式會自動尋找遊戲位置。";
+        private readonly TranslationInstaller installer;
+        private readonly Label scope = new Label { AutoSize = true };
+        private readonly Label status = new Label { AutoSize = true };
+        private readonly TextBox directory = new TextBox { ReadOnly = true, AccessibleName = "繁中資料夾" };
+        private readonly Button install;
+        private readonly Button galaxy;
+        private string platform = "Steam";
+        private int edition = 1;
+        private string ceRoot;
+        private bool busy;
 
-        internal static void AddTo(TabControl tabs)
+        internal event Action<string, int, string> Installed;
+
+        internal static TranslationPage AddTo(TabControl tabs)
         {
-            var executableFolder = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
-            if (!String.Equals(executableFolder.Name, "dist", StringComparison.OrdinalIgnoreCase)
-                || executableFolder.Parent == null)
-                return;
-            string root = executableFolder.Parent.FullName;
+            var exeFolder = new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+            if (exeFolder.Parent == null || !String.Equals(exeFolder.Name, "dist", StringComparison.OrdinalIgnoreCase))
+                return null;
+            string root = exeFolder.Parent.FullName;
             string script = Path.Combine(root, "scripts", "Install-Translation.ps1");
-            string guide = Path.Combine(root, "docs", "整合使用說明.txt");
-            if (File.Exists(script) || File.Exists(guide))
-                tabs.TabPages.Add(new TranslationPage(script, guide));
+            if (!File.Exists(script))
+                return null;
+
+            var page = new TranslationPage(script, Path.Combine(root, "docs", "整合使用說明.txt"));
+            tabs.TabPages.Add(page);
+            return page;
         }
 
         private TranslationPage(string script, string guide) : base("繁中安裝與說明")
         {
-            scriptPath = script;
-            guidePath = guide;
+            installer = new TranslationInstaller(script);
             var layout = new FlowLayoutPanel {
                 Dock = DockStyle.Fill, AutoScroll = true, WrapContents = false,
-                FlowDirection = FlowDirection.TopDown, Padding = new Padding(16)
+                FlowDirection = FlowDirection.TopDown, Padding = new Padding(20)
             };
-            hint.Text = Instruction;
-            hint.AutoSize = true;
-            hint.Margin = new Padding(3, 3, 3, 12);
-            layout.Controls.Add(hint);
-            firstGame = AddAction(layout, "安裝《異塵餘生 1》繁中補丁…", () => ChooseGame(1));
-            secondGame = AddAction(layout, "安裝《異塵餘生 2》繁中補丁…", () => ChooseGame(2));
-            AddAction(layout, "開啟整合使用說明", delegate {
-                if (!File.Exists(guidePath))
-                    throw new FileNotFoundException("請重新解壓完整整合包，找不到說明檔。\r\n" + guidePath);
-                using (Process.Start(new ProcessStartInfo(guidePath) { UseShellExecute = true })) { }
-                return Task.FromResult(0);
-            });
+            scope.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+            scope.Margin = new Padding(0, 0, 0, 12);
+            status.Margin = new Padding(0, 0, 0, 5);
+            directory.Margin = new Padding(0, 0, 0, 12);
+            directory.Width = 590;
+            layout.SizeChanged += delegate { directory.Width = Math.Min(720, Math.Max(188, layout.ClientSize.Width - 60)); };
+            layout.Controls.AddRange(new Control[] { scope, status, directory });
+            install = AddAction(layout, "安裝繁中…", () => RunAction(false));
+            galaxy = AddAction(layout, "準備 Galaxy 啟動檔…", () => RunAction(true));
+            var guideLink = new LinkLabel { Text = "整合使用說明", AutoSize = true, Margin = new Padding(1, 12, 0, 0) };
+            guideLink.LinkClicked += delegate {
+                try {
+                    if (!File.Exists(guide))
+                        throw new FileNotFoundException("找不到整合使用說明。", guide);
+                    using (Process.Start(new ProcessStartInfo(guide) { UseShellExecute = true })) { }
+                }
+                catch (Exception error) { ShowError(error); }
+            };
+            layout.Controls.Add(guideLink);
             Controls.Add(layout);
+            SetContext(platform, edition, null);
+        }
+
+        internal void SetContext(string selectedPlatform, int selectedEdition, string ceDirectory)
+        {
+            if (selectedPlatform != platform || selectedEdition != edition)
+            {
+                platform = selectedPlatform;
+                edition = selectedEdition;
+            }
+            ceRoot = ceDirectory;
+            RefreshContext();
+        }
+
+        private void RefreshContext()
+        {
+            scope.Text = GameTitle(edition) + "　·　" + platform;
+            status.Text = busy ? "正在確認所選平台的遊戲位置…" :
+                String.IsNullOrEmpty(ceRoot) ? "尚未偵測到繁中資料夾" : "繁中資料夾";
+            directory.Text = ceRoot ?? String.Empty;
+            directory.Visible = !String.IsNullOrEmpty(ceRoot);
+            galaxy.Visible = platform == "GOG";
+            galaxy.Enabled = install.Enabled = !busy;
         }
 
         private Button AddAction(Control parent, string caption, Func<Task> action)
         {
             var button = new Button {
                 Text = caption, AutoSize = true, Cursor = Cursors.Hand,
-                Padding = new Padding(10, 3, 10, 3), Margin = new Padding(3, 3, 3, 7)
+                Padding = new Padding(12, 3, 12, 3), Margin = new Padding(0, 4, 0, 5)
             };
             button.Click += async delegate {
                 try { await action(); }
-                catch (Exception error) {
-                    if (!IsDisposed)
-                        MessageBox.Show(FindForm(), error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                }
+                catch (Exception error) { if (!IsDisposed) ShowError(error); }
             };
             parent.Controls.Add(button);
             return button;
         }
 
-        private async Task ChooseGame(int edition)
+        private async Task RunAction(bool prepare)
         {
-            if (!firstGame.Enabled || !secondGame.Enabled)
+            if (busy || (prepare && platform != "GOG"))
                 return;
-            if (!File.Exists(scriptPath))
-                throw new FileNotFoundException("請重新解壓完整整合包，找不到安裝程式。\r\n" + scriptPath);
-            string title = edition == 1 ? "《異塵餘生 1》" : "《異塵餘生 2》";
-            string target;
-            firstGame.Enabled = secondGame.Enabled = false;
-            hint.Text = "正在 Steam 收藏庫中尋找" + title + "…";
-            try {
-                target = await LocateGame(edition);
-            }
+            string store = platform;
+            int game = edition;
+            string rootAtStart = ceRoot;
+            string title = GameTitle(game);
+            InstallLocation[] locations;
+            busy = true;
+            RefreshContext();
+            try { locations = await installer.Discover(game, store); }
             finally {
-                if (!IsDisposed) {
-                    firstGame.Enabled = secondGame.Enabled = true;
-                    hint.Text = Instruction;
-                }
+                busy = false;
+                if (!IsDisposed) RefreshContext();
             }
-            if (IsDisposed)
+            if (IsDisposed || platform != store || edition != game
+                || !String.Equals(ceRoot, rootAtStart, StringComparison.OrdinalIgnoreCase))
                 return;
+            if (locations.Length == 0)
+            {
+                MessageBox.Show(FindForm(), "找不到 " + store + " 的" + title + "原版目錄。",
+                    Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
 
-            string build = edition == 1 ? "300289" : "303136";
-            string ceFolder = edition == 1 ? "Fallout_ZH_Hant" : "Fallout2_ZH_Hant";
-            string summary = "安裝 " + title + " 繁中補丁，適用 Steam Build " + build + "。\r\n\r\n"
-                + "原版遊戲目錄\r\n" + target + "\r\n\r\n繁中遊戲目錄\r\n" + Path.Combine(target, ceFolder)
-                + "\r\n\r\n請先備份存檔、設定與自訂模組，並結束所有 Steam 遊戲。"
-                + "安裝器會寫入補丁並設定此遊戲的 Steam 啟動選項，必要時會關閉並重開 Steam。\r\n\r\n開始安裝？";
-            if (MessageBox.Show(FindForm(), summary, "確認安裝" + title, MessageBoxButtons.YesNo,
+            InstallLocation target = locations.Length == 1 ? locations[0] : ChooseLocation(locations, store);
+            if (target == null)
+                return;
+            string command = prepare ? "PrepareGalaxy" : "Install";
+            string prompt = prepare ? "驗證現有繁中並準備 Galaxy 啟動檔" : "安裝或更新繁中補丁";
+            string extra = store == "Steam" ? "\r\n\r\n安裝會設定 Steam 的啟動選項，必要時會重開 Steam。" : "";
+            if (MessageBox.Show(FindForm(), prompt + "\r\n\r\n" + store + "　" + title + "\r\n" + target.Path
+                + "\r\n\r\n請先關閉遊戲。" + extra, "確認操作", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
-            ShowInstaller(edition, target, title);
-        }
 
-        private async Task<string> LocateGame(int edition)
-        {
-            using (Process finder = Process.Start(InstallerStartInfo(edition, null))) {
-                Task<string> output = finder.StandardOutput.ReadToEndAsync();
-                Task<string> error = finder.StandardError.ReadToEndAsync();
-                await Task.WhenAll(output, error, Task.Run((Action)finder.WaitForExit)).ConfigureAwait(false);
-                if (finder.ExitCode != 0) {
-                    string detail = error.Result.Trim();
-                    throw new InvalidOperationException(detail.Length != 0 ? detail :
-                        "無法取得遊戲位置。請確認已從 Steam 安裝這一代遊戲，再重試。");
-                }
-                string path = output.Result.TrimEnd('\r', '\n');
-                string executable = edition == 1 ? "FALLOUTW.EXE" : "fallout2.exe";
-                if (String.IsNullOrWhiteSpace(path) || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0
-                    || !Path.IsPathRooted(path) || Path.GetPathRoot(path).Length < 3
-                    || !File.Exists(Path.Combine(path, executable)))
-                    throw new InvalidDataException("Steam 未傳回有效的原版遊戲位置。請在收藏庫確認 " + executable + " 已安裝，再重試。");
-                return path;
+            if (ShowInstaller(game, store, target.Path, command) && !prepare)
+            {
+                var handler = Installed;
+                if (handler != null)
+                    handler(store, game, target.Path);
             }
         }
 
-        private void ShowInstaller(int edition, string target, string title)
+        private InstallLocation ChooseLocation(InstallLocation[] locations, string store)
         {
-            using (var window = new Form {
-                Text = title + "繁中安裝", StartPosition = FormStartPosition.CenterParent,
-                ClientSize = new Size(670, 400), MinimumSize = new Size(460, 260),
-                Font = Font, ShowInTaskbar = false, MinimizeBox = false
-            }) {
-                var log = new TextBox {
-                    Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-                    ScrollBars = ScrollBars.Vertical, AccessibleName = "安裝紀錄",
-                    BackColor = SystemColors.Window, Text = "正在安裝至 " + target + "\r\n"
-                };
+            using (var chooser = new Form { Text = "選擇 " + store + " 遊戲目錄", StartPosition = FormStartPosition.CenterParent,
+                ClientSize = new Size(640, 235), MinimizeBox = false, ShowInTaskbar = false })
+            {
+                var choices = new ListBox { Dock = DockStyle.Fill, HorizontalScrollbar = true, AccessibleName = "原版遊戲目錄" };
+                choices.Items.AddRange(locations);
+                var accept = new Button { Text = "繼續", AutoSize = true, Enabled = false, DialogResult = DialogResult.OK };
+                var cancel = new Button { Text = "取消", AutoSize = true, DialogResult = DialogResult.Cancel };
+                choices.SelectedIndexChanged += delegate { accept.Enabled = choices.SelectedIndex >= 0; };
+                var controls = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+                controls.Controls.Add(cancel);
+                controls.Controls.Add(accept);
+                chooser.Controls.Add(choices);
+                chooser.Controls.Add(controls);
+                chooser.AcceptButton = accept;
+                chooser.CancelButton = cancel;
+                return chooser.ShowDialog(this) == DialogResult.OK ? choices.SelectedItem as InstallLocation : null;
+            }
+        }
+
+        private bool ShowInstaller(int game, string store, string target, string action)
+        {
+            bool completed = false;
+            using (var window = new Form { Text = GameTitle(game) + "　·　" + store,
+                StartPosition = FormStartPosition.CenterParent, ClientSize = new Size(710, 420),
+                MinimumSize = new Size(520, 300), Font = Font, ShowInTaskbar = false, MinimizeBox = false })
+            {
+                var log = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+                    ScrollBars = ScrollBars.Both, WordWrap = false, BackColor = SystemColors.Window,
+                    AccessibleName = "操作紀錄", Text = target + Environment.NewLine };
                 var close = new Button { Text = "關閉", AutoSize = true, Enabled = false, DialogResult = DialogResult.OK };
-                var actions = new FlowLayoutPanel {
-                    Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft
-                };
-                actions.Controls.Add(close);
+                var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
+                buttons.Controls.Add(close);
                 window.Controls.Add(log);
-                window.Controls.Add(actions);
+                window.Controls.Add(buttons);
                 window.CancelButton = close;
                 window.FormClosing += delegate(object sender, FormClosingEventArgs args) {
                     if (args.CloseReason == CloseReason.UserClosing && !close.Enabled)
@@ -151,43 +191,31 @@ namespace FalloutItemEditor
                 };
                 window.Shown += async delegate {
                     try {
-                        using (Process installer = Process.Start(InstallerStartInfo(edition, target))) {
-                            await Task.WhenAll(AppendLines(installer.StandardOutput, log),
-                                AppendLines(installer.StandardError, log), Task.Run((Action)installer.WaitForExit));
-                            log.AppendText(installer.ExitCode == 0
-                                ? "\r\n安裝完成。請從 Steam 收藏庫啟動遊戲。"
-                                : "\r\n安裝未完成。請查看上方紀錄。結束代碼 " + installer.ExitCode);
+                        using (Process process = installer.Start(game, store, action, target)) {
+                            await Task.WhenAll(AppendLines(process.StandardOutput, log),
+                                AppendLines(process.StandardError, log), Task.Run((Action)process.WaitForExit));
+                            if (process.ExitCode == 0) {
+                                if (store == "GOG") {
+                                    string launcher = Path.Combine(target, game == 1 ? "Launch_Fallout_ZH_Hant.exe" : "Launch_Fallout2_ZH_Hant.exe");
+                                    if (!File.Exists(launcher))
+                                        throw new FileNotFoundException("找不到 Galaxy 專用啟動檔：" + launcher);
+                                    log.AppendText("\r\n操作完成。Galaxy 首次使用時請將下列檔案設為自訂預設執行檔。\r\n"
+                                        + launcher + "\r\n管理安裝 → 設定 → 功能 → 自訂執行檔／引數。");
+                                } else {
+                                    log.AppendText("\r\n安裝完成，請從 Steam 遊戲庫啟動。");
+                                }
+                                completed = true;
+                            } else {
+                                log.AppendText("\r\n操作未完成。結束代碼 " + process.ExitCode);
+                            }
                         }
                     }
-                    catch (Exception error) { log.AppendText("\r\n安裝未完成。" + error.Message); }
+                    catch (Exception error) { log.AppendText("\r\n操作未完成。" + error.Message); }
                     finally { close.Enabled = true; close.Focus(); }
                 };
                 window.ShowDialog(this);
             }
-        }
-
-        private ProcessStartInfo InstallerStartInfo(int edition, string target)
-        {
-            // Pass paths as process data so PowerShell never interprets directory names as commands.
-            string command = "[Console]::OutputEncoding = New-Object Text.UTF8Encoding($false); "
-                + "$ErrorActionPreference = 'Stop'; try { & $env:FALLOUT_INSTALL_SCRIPT "
-                + "-Edition $env:FALLOUT_INSTALL_EDITION "
-                + (target == null ? "-Action Locate" : "-Action Install -GameDir $env:FALLOUT_INSTALL_TARGET")
-                + "; exit $LASTEXITCODE } "
-                + "catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
-            var start = new ProcessStartInfo {
-                FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
-                Arguments = "-NoLogo -NoProfile -NonInteractive -Command \"" + command + "\"",
-                WorkingDirectory = Path.GetDirectoryName(scriptPath),
-                UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
-            };
-            start.EnvironmentVariables["FALLOUT_INSTALL_SCRIPT"] = scriptPath;
-            start.EnvironmentVariables["FALLOUT_INSTALL_EDITION"] = edition == 1 ? "1" : "2";
-            if (target != null)
-                start.EnvironmentVariables["FALLOUT_INSTALL_TARGET"] = target;
-            return start;
+            return completed;
         }
 
         private static async Task AppendLines(StreamReader reader, TextBox log)
@@ -195,6 +223,13 @@ namespace FalloutItemEditor
             string line;
             while ((line = await reader.ReadLineAsync()) != null)
                 log.AppendText(line + Environment.NewLine);
+        }
+
+        private static string GameTitle(int game) { return game == 1 ? "異塵餘生 1" : "異塵餘生 2"; }
+
+        private void ShowError(Exception error)
+        {
+            MessageBox.Show(FindForm(), error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }
