@@ -1,5 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
+if "%~1"=="" if exist "%~dp0..\..\scripts\Install-Translation.ps1" goto integrated
 set "FALLOUT2_INSTALL_ROOT=%~dp0"
 set "FALLOUT2_INSTALL_ENTRY=%~f0"
 set "FALLOUT2_PACKAGE_SHA=692bdead11f24ad3886a68ad3b6a80a95c9f5d3113e24f27e842fbfa05defc94"
@@ -29,3 +30,9 @@ if /i "%~1"=="--elevated" exit /b %FALLOUT2_INSTALL_STATUS%
 if defined FALLOUT2_TEST_ARGS exit /b %FALLOUT2_INSTALL_STATUS%
 pause
 exit /b %FALLOUT2_INSTALL_STATUS%
+
+:integrated
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -File "%~dp0..\..\scripts\Install-Translation.ps1" -Edition 2 -ConfirmTarget
+set "integration_exit=%errorlevel%"
+pause
+exit /b %integration_exit%

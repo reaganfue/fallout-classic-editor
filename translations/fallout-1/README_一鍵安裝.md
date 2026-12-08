@@ -1,5 +1,7 @@
 # Fallout 1 Steam 繁體中文補丁
 
+在本整合包裡，雙擊此資料夾的「一鍵安裝繁中.cmd」即可。它與修改器共用同一支腳本，自動找到 Steam 安裝位置。核對顯示的路徑後輸入 Y 才會安裝。下方也保留單獨攜帶本代中文包時的用法。
+
 適用於 Steam 版《Fallout》1.2，App ID `38400`，Steam build `300289`。此補丁使用 Fallout Community Edition，供本機私用。
 
 ## 一鍵安裝與更新
