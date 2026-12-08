@@ -2,7 +2,7 @@
 
 第一次使用
 
-1. 從私人專案首頁選 Code → Download ZIP，或使用收到的整合包。
+1. 從 GitHub 專案首頁選 Code → Download ZIP，或使用收到的整合包。
 2. 在 Windows 對 ZIP 按右鍵選「全部解壓縮」，存到自己可以寫入的資料夾。
 3. 開啟含 README.md、src、translations 的資料夾，雙擊「啟動修改器.cmd」。
    第一次會建置修改器，完成後自動開啟。日後仍雙擊同一個檔案。

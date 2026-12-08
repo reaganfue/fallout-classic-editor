@@ -4,7 +4,7 @@
 
 ## 下載與啟動
 
-1. 登入可存取此私人專案的 GitHub 帳號，點 **Code → Download ZIP**。[下載完整專案 ZIP](https://github.com/reaganfue/fallout-classic-editor/archive/refs/heads/main.zip)
+1. 在專案首頁點 **Code → Download ZIP**，或直接[下載完整專案 ZIP](https://github.com/reaganfue/fallout-classic-editor/archive/refs/heads/main.zip)。
 2. 在 Windows 對 ZIP 按右鍵選 **全部解壓縮**，選一個可寫入、方便保留的資料夾。
 3. 進入解壓後含有本說明的資料夾，雙擊 **啟動修改器.cmd**。首次啟動會用 Windows 內建的 .NET Framework 編譯器建置修改器，之後直接開啟。兩份中文包都在下載檔裡。
 
