@@ -1,6 +1,6 @@
 # 《異塵餘生 1、2》存檔與物品修改器・繁中整合包
 
-一個 Windows 修改器支援兩代遊戲。在視窗上方切換 **Fallout** 與 **Fallout 2**，即可編輯對應的繁中 Community Edition 存檔、背包和自訂物品。首次安裝繁中時，請在同一個視窗選取該代專用的中文包。
+在視窗上方選擇 **Steam／GOG** 和 **Fallout／Fallout 2**。存檔、物品設計與繁中安裝都使用目前選定的平台和代別。
 
 ## 下載與啟動
 
@@ -8,20 +8,25 @@
 2. 在 Windows 對 ZIP 按右鍵選 **全部解壓縮**，選一個可寫入、方便保留的資料夾。
 3. 進入解壓後含有本說明的資料夾，雙擊 **啟動修改器.cmd**。首次啟動會用 Windows 內建的 .NET Framework 編譯器建置修改器，之後直接開啟。兩份中文包都在下載檔裡。
 
-## 依目前的安裝狀況開始
+## 安裝繁中與載入存檔
 
-| 你要做的事 | 操作 |
-| --- | --- |
-| 已有繁中 CE，要改存檔 | 在上方選代別，核對「遊戲資料夾」，再於「存檔」選槽位。寫入前先關閉遊戲。 |
-| 安裝或更新一代繁中 | 開「繁中安裝與說明」點一代，確認自動找到的 Steam 目錄。適用 App 38400、Build 300289。 |
-| 安裝或更新二代繁中 | 在同一頁點二代，確認自動找到的 Steam 目錄。適用 App 38410、Build 303136。 |
-| 設計或加入自訂裝備 | 在「物品設計」選模板，儲存設計後可套用到遊戲或加入指定存檔。 |
+1. 選好遊戲平台和代別，開啟「繁中安裝與說明」。
+2. 按「安裝繁中…」，核對找到的原版目錄。同一平台找到多份時，請先選要安裝的那一份，再確認。
+3. 安裝完成後回「存檔」，核對繁中目錄並選擇存檔槽。也可以按「重新偵測」或「瀏覽」選擇該平台的繁中 CE 子資料夾。
 
-安裝腳本會讀取 Steam 登記的遊戲庫，包含其他磁碟上的遊戲。它會核對遊戲代別、Build 與安裝目錄，再顯示找到的路徑。確認安裝後，腳本會核對中文包 SHA-256、安裝並驗證檔案，再檢查 Steam 啟動設定。第一次設定可能關閉並重開 Steam。修改器讀取的繁中目錄分別是遊戲目錄下的 `Fallout_ZH_Hant` 和 `Fallout2_ZH_Hant`。
+Steam 所用的基準為一代 App 38400、Build 300289，二代 App 38410、Build 303136。GOG 版支援由 Galaxy 或離線安裝程式安裝的英文版。安裝前會驗證本機原版檔案。中文包會核對 SHA-256。Steam 啟動設定可能需要重開 Steam。
 
-只裝中文包時，也可雙擊 `translations/fallout-1` 或 `translations/fallout-2` 裡的 **一鍵安裝繁中.cmd**。看到偵測出的遊戲目錄後輸入 `Y` 即可安裝。
+兩代的繁中子目錄是 `Fallout_ZH_Hant` 與 `Fallout2_ZH_Hant`，各自在 `data/SAVEGAME` 讀寫繁中 CE 存檔。同代的物品設計共用專案。GOG 的存檔與套用物品備份位於 `備份/GOG`。
 
-以上入口共用同一支安裝腳本。在專案根目錄開啟 Windows PowerShell，執行 `.\scripts\Install-Translation.ps1 -Edition 1` 即會自動找到一代並安裝。二代將數字改為 `2`。只想查看找到的目錄時，加上 `-Action Locate`。
+也可用各代資料夾裡的「一鍵安裝繁中.cmd」。找到多份時先選序號，核對平台及完整路徑後輸入 `Y` 安裝，按 Enter 取消。命令列用法見整合使用說明。
+
+## 在 GOG Galaxy 按「遊玩」啟動繁中
+
+一代使用 `Launch_Fallout_ZH_Hant.exe`，二代使用 `Launch_Fallout2_ZH_Hant.exe`。這兩個檔案會由 GOG 繁中安裝準備到所選遊戲的根目錄。已有繁中時，可在 GOG 模式按「準備 Galaxy 啟動檔…」。
+
+在 Galaxy 裡選擇對應遊戲，依序開啟「管理安裝 → 設定 → 功能 → 自訂執行檔／引數」，新增該代啟動檔並設為預設。兩代各設定一次。要恢復原版時，先在 Galaxy 將原版項目設回預設，再還原繁中補丁。 [GOG 官方啟動設定](https://support.gog.com/hc/en-us/articles/360013424697-How-to-set-Launch-parameters-for-game)
+
+GOG 一、二代的安裝、驗證、還原與啟動檔已在隔離副本測試。Galaxy 內的「遊玩」仍待實際 GOG 帳戶和遊戲驗證。
 
 ## 使用說明與隨附工具
 
@@ -30,3 +35,9 @@
 - 各代另附版本資訊、授權來源與原有的一鍵安裝步驟。[一代繁中包](translations/fallout-1/README_一鍵安裝.md) · [二代繁中包](translations/fallout-2/README_一鍵安裝.md)
 - `extras/狗肉/` 收錄一代狗肉設定切換工具。`extras/物品設計範例/` 收錄兩代共五件裝備設計及使用方式。
 - 兩代的繁中校訂背景可見[一代紀錄](docs/校訂/fallout-1.md)、[二代紀錄](docs/校訂/fallout-2.md)及[術語來源](docs/校訂/terminology.md)。
+
+## 開源授權
+
+本專案原創的修改器與安裝工具程式碼採用 [MIT 授權](LICENSE)，涵蓋 `src/`、`scripts/`、`build.ps1` 和 `啟動修改器.cmd` 中的原創程式碼。
+
+隨附的繁中翻譯、字型與 Community Edition 引擎各自適用原有條款及署名。來源與授權資訊見[一代繁中包說明](translations/fallout-1/README_一鍵安裝.md)與[二代繁中包說明](translations/fallout-2/README_一鍵安裝.md)。
