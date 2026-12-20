@@ -1,6 +1,8 @@
 @echo off
 setlocal DisableDelayedExpansion
 set "integrated="
+set "translation_dir=%~dp0"
+set "translation_entry=%~f0"
 if "%~1"=="" if exist "%~dp0..\..\scripts\Install-Translation.ps1" set "integrated=1"
 set "translation_script=%~dp0install_from_backup.ps1"
 if defined integrated set "translation_script=%~dp0..\..\scripts\Install-Translation.ps1"
@@ -9,6 +11,17 @@ set "errorlevel="
     "$ErrorActionPreference = 'Stop';" ^
     "$file = Get-Item -LiteralPath $env:translation_script;" ^
     "if ($file.PSIsContainer -or $file.LinkType -or $file.Directory.LinkType) { throw ('Expected a regular file: ' + $file.FullName) };" ^
+    "if ($env:integrated) {" ^
+    "$dir = Get-Item -LiteralPath $env:translation_dir -Force;" ^
+    "if ($dir.LinkType -or $dir.Parent.LinkType -or $dir.Name -ne 'fallout-2' -or $dir.Parent.Name -ne 'translations') { throw 'Expected the bundled translation folder.' };" ^
+    "if (!(Test-Path -LiteralPath (Join-Path $dir.FullName 'master.dat'))) {" ^
+    "    Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force |" ^
+    "        Where-Object { -not $_.LinkType -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Unblock-File;" ^
+    "};" ^
+    "} else {" ^
+    "    $zip = Join-Path $env:translation_dir 'Fallout_2_ZH-Hant_Steam-303136.zip';" ^
+    "    Get-Item -LiteralPath $env:translation_entry,$zip -Force | Where-Object { -not $_.PSIsContainer -and -not $_.LinkType -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Unblock-File;" ^
+    "};" ^
     "Unblock-File -LiteralPath $file.FullName"
 if not "%errorlevel%"=="0" goto finish
 if defined integrated goto integrated
