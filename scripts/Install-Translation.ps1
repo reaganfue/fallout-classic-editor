@@ -276,6 +276,11 @@ try {
     if ($Platform -eq 'GOG') {
         $galaxyModule = Join-Path $PSScriptRoot 'Galaxy-Launch.ps1'
         if (!(Test-Path -LiteralPath $galaxyModule -PathType Leaf)) { throw '找不到 Galaxy 啟動檔安裝工具，請重新解壓完整整合包。' }
+        $moduleFile = Get-Item -LiteralPath $galaxyModule
+        if ($moduleFile.LinkType -or $moduleFile.Directory.LinkType) {
+            throw '請使用完整解壓的 Galaxy 啟動檔安裝工具，不能使用連結。'
+        }
+        Unblock-File -LiteralPath $moduleFile.FullName
         . $galaxyModule
     }
     if ($ConfirmTarget -and $Action -eq 'Install') {

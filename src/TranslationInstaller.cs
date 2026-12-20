@@ -67,26 +67,32 @@ namespace FalloutItemEditor
             if (!File.Exists(script))
                 throw new FileNotFoundException("找不到繁中安裝腳本，請確認整合工具已完整解壓。", script);
 
-            string arguments = "-NoLogo -NoProfile -NonInteractive -File " + Quote(script)
-                + " -Edition " + edition + " -Platform " + platform + " -Action " + action + " -Utf8Output";
-            if (gameDirectory != null)
-                arguments += " -GameDir " + Quote(gameDirectory);
+            if (gameDirectory != null && gameDirectory.IndexOf('"') != -1)
+                throw new ArgumentException("檔案路徑不能包含雙引號。", "gameDirectory");
 
-            return Process.Start(new ProcessStartInfo {
+            // Keep paths out of PowerShell source and stdout reserved for Discover's JSON.
+            string command = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+                + "$ErrorActionPreference = 'Stop'; "
+                + "$file = Get-Item -LiteralPath $env:FALLOUT_ZH_SCRIPT; "
+                + "if ($file.PSIsContainer -or $file.LinkType -or $file.Directory.LinkType) "
+                + "{ throw '請使用完整解壓的繁中安裝腳本，不能使用連結。' }; "
+                + "Unblock-File -LiteralPath $file.FullName; "
+                + "& $file.FullName -Edition " + edition + " -Platform " + platform + " -Action " + action + " -Utf8Output"
+                + (gameDirectory == null ? "" : " -GameDir $env:FALLOUT_ZH_GAME_DIR")
+                + "; exit $LASTEXITCODE";
+
+            var start = new ProcessStartInfo {
                 FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
                 WorkingDirectory = Path.GetDirectoryName(script),
-                Arguments = arguments, UseShellExecute = false, CreateNoWindow = true,
+                Arguments = "-NoLogo -NoProfile -NonInteractive -Command \"" + command + "\"",
+                UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
-            });
-        }
-
-        private static string Quote(string path)
-        {
-            if (path.IndexOf('"') != -1)
-                throw new ArgumentException("檔案路徑不能包含雙引號。", "path");
-            int trailing = path.Length - path.TrimEnd('\\').Length;
-            return "\"" + path + new string('\\', trailing) + "\"";
+            };
+            start.EnvironmentVariables["FALLOUT_ZH_SCRIPT"] = script;
+            if (gameDirectory != null)
+                start.EnvironmentVariables["FALLOUT_ZH_GAME_DIR"] = gameDirectory;
+            return Process.Start(start);
         }
     }
 }
