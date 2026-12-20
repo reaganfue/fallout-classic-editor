@@ -52,10 +52,11 @@ public sealed class GameInstall
         return null;
     }
 
-    internal static List<string> FindTranslatedRoots(string platform, int edition)
+    internal static List<string> FindTranslatedRoots(string platform, int edition, out List<string> originals)
     {
         string ceFolder = CeFolder(edition);
         var roots = new List<string>();
+        originals = new List<string>();
         var steam = new HashSet<string>(SteamFolders(edition), PathComparer);
         IEnumerable<string> locations = platform == "GOG" ? GogFolders(edition) : steam;
         var seen = new HashSet<string>(PathComparer);
@@ -67,6 +68,10 @@ public sealed class GameInstall
             GameInstall translated = FromRoot(edition, Path.Combine(original, ceFolder));
             if (translated != null)
                 roots.Add(translated.GameRoot);
+            if (File.Exists(Path.Combine(original, edition == 1 ? "falloutw.exe" : "fallout2.exe")) &&
+                File.Exists(Path.Combine(original, "master.dat")) && File.Exists(Path.Combine(original, "critter.dat")) &&
+                (edition == 1 || File.Exists(Path.Combine(original, "patch000.dat"))))
+                originals.Add(original);
         }
         return roots;
     }
@@ -131,7 +136,7 @@ public sealed class GameInstall
         };
     }
 
-    private static string CeFolder(int gameNumber)
+    internal static string CeFolder(int gameNumber)
     {
         switch (gameNumber)
         {
