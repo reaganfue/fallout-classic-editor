@@ -1,5 +1,6 @@
 @echo off
 setlocal DisableDelayedExpansion
+set "errorlevel="
 if "%~1"=="" if exist "%~dp0..\..\scripts\Install-Translation.ps1" goto integrated
 set "FALLOUT_INSTALL_ROOT=%~dp0"
 set "FALLOUT_INSTALL_ENTRY=%~f0"
@@ -19,6 +20,10 @@ if /i "%~2"=="--skip-steam" set "FALLOUT_TEST_ARGS=--skip-steam"
     "if($env:FALLOUT_INSTALL_ENTRY.Contains([char]37)) { throw 'This protected folder needs administrator permission. Run the installer as administrator.' };" ^
     "$argsLine='/d /v:off /c call '+[char]34+$env:FALLOUT_INSTALL_ENTRY+[char]34+' --elevated '+$env:FALLOUT_TEST_ARGS;" ^
     "$run=Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\cmd.exe') -ArgumentList $argsLine -Verb RunAs -Wait -PassThru; exit $run.ExitCode };" ^
+    "if($unpack) { $files=Get-Item -LiteralPath $env:FALLOUT_INSTALL_ENTRY,$zip -Force } else {" ^
+    "$installer=Get-Item -LiteralPath $child -Force; if($installer.LinkType -or $installer.Directory.LinkType) { throw 'Expected a regular installer folder.' };" ^
+    "$files=@(Get-Item -LiteralPath $env:FALLOUT_INSTALL_ENTRY -Force) + @(Get-ChildItem -LiteralPath $installer.Directory.FullName -Recurse -File -Force) };" ^
+    "$files | Where-Object { !$_.LinkType -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Unblock-File;" ^
     "$staging=$null; try { if($unpack){ $parent=(Get-Item -LiteralPath ([IO.Path]::GetTempPath())).FullName; $staging=Join-Path $parent ('Fallout1-ZH-Hant-'+[guid]::NewGuid().ToString('N')); [void][IO.Directory]::CreateDirectory($staging);" ^
     "Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory($zip,$staging); $child=Join-Path $staging 'Fallout_1_ZH-Hant\install.ps1' };" ^
     "$runArgs=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$child,'-GameDir',$root); if($env:FALLOUT_TEST_ARGS) { $runArgs+='-SkipSteam' };" ^
@@ -32,12 +37,18 @@ pause
 exit /b %FALLOUT_INSTALL_STATUS%
 
 :integrated
+set "translation_dir=%~dp0"
 set "translation_script=%~dp0..\..\scripts\Install-Translation.ps1"
-set "errorlevel="
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
     "$ErrorActionPreference = 'Stop';" ^
     "$file = Get-Item -LiteralPath $env:translation_script;" ^
     "if ($file.PSIsContainer -or $file.LinkType -or $file.Directory.LinkType) { throw ('Expected a regular file: ' + $file.FullName) };" ^
+    "$dir = Get-Item -LiteralPath $env:translation_dir -Force;" ^
+    "if ($dir.LinkType -or $dir.Parent.LinkType -or $dir.Name -ne 'fallout-1' -or $dir.Parent.Name -ne 'translations') { throw 'Expected the bundled translation folder.' };" ^
+    "if (!(Test-Path -LiteralPath (Join-Path $dir.FullName 'master.dat'))) {" ^
+    "    Get-ChildItem -LiteralPath $dir.FullName -Recurse -File -Force |" ^
+    "        Where-Object { -not $_.LinkType -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Unblock-File;" ^
+    "};" ^
     "Unblock-File -LiteralPath $file.FullName"
 if not "%errorlevel%"=="0" goto finish
 "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -File "%translation_script%" -Edition 1 -ConfirmTarget
