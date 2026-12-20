@@ -12,12 +12,14 @@ namespace FalloutItemEditor
         private readonly TranslationInstaller installer;
         private readonly Label scope = new Label { AutoSize = true };
         private readonly Label status = new Label { AutoSize = true };
-        private readonly TextBox directory = new TextBox { ReadOnly = true, AccessibleName = "繁中資料夾" };
+        private readonly TextBox directory = new TextBox { ReadOnly = true, AccessibleName = "遊戲資料夾" };
         private readonly Button install;
         private readonly Button galaxy;
         private string platform = "Steam";
         private int edition = 1;
-        private string ceRoot;
+        private string folderPath;
+        private string folderNotice;
+        internal bool ActionInProgress { get; private set; }
         private bool busy;
 
         internal event Action<string, int, string> Installed;
@@ -67,14 +69,15 @@ namespace FalloutItemEditor
             SetContext(platform, edition, null);
         }
 
-        internal void SetContext(string selectedPlatform, int selectedEdition, string ceDirectory)
+        internal void SetContext(string selectedPlatform, int selectedEdition, string gameDirectory, string notice = null)
         {
             if (selectedPlatform != platform || selectedEdition != edition)
             {
                 platform = selectedPlatform;
                 edition = selectedEdition;
             }
-            ceRoot = ceDirectory;
+            folderPath = gameDirectory;
+            folderNotice = notice;
             RefreshContext();
         }
 
@@ -82,9 +85,9 @@ namespace FalloutItemEditor
         {
             scope.Text = GameTitle(edition) + "　·　" + platform;
             status.Text = busy ? "正在確認所選平台的遊戲位置…" :
-                String.IsNullOrEmpty(ceRoot) ? "尚未偵測到繁中資料夾" : "繁中資料夾";
-            directory.Text = ceRoot ?? String.Empty;
-            directory.Visible = !String.IsNullOrEmpty(ceRoot);
+                folderNotice ?? (String.IsNullOrEmpty(folderPath) ? "尚未偵測到繁中資料夾" : "繁中 CE 資料夾");
+            directory.Text = folderPath ?? String.Empty;
+            directory.Visible = !String.IsNullOrEmpty(folderPath);
             galaxy.Visible = platform == "GOG";
             galaxy.Enabled = install.Enabled = !busy;
         }
@@ -96,8 +99,12 @@ namespace FalloutItemEditor
                 Padding = new Padding(12, 3, 12, 3), Margin = new Padding(0, 4, 0, 5)
             };
             button.Click += async delegate {
+                if (ActionInProgress)
+                    return;
+                ActionInProgress = true;
                 try { await action(); }
                 catch (Exception error) { if (!IsDisposed) ShowError(error); }
+                finally { ActionInProgress = false; }
             };
             parent.Controls.Add(button);
             return button;
@@ -109,7 +116,7 @@ namespace FalloutItemEditor
                 return;
             string store = platform;
             int game = edition;
-            string rootAtStart = ceRoot;
+            string rootAtStart = folderPath;
             string title = GameTitle(game);
             InstallLocation[] locations;
             busy = true;
@@ -120,7 +127,7 @@ namespace FalloutItemEditor
                 if (!IsDisposed) RefreshContext();
             }
             if (IsDisposed || platform != store || edition != game
-                || !String.Equals(ceRoot, rootAtStart, StringComparison.OrdinalIgnoreCase))
+                || !String.Equals(folderPath, rootAtStart, StringComparison.OrdinalIgnoreCase))
                 return;
             if (locations.Length == 0)
             {

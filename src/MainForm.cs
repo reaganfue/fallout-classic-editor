@@ -103,6 +103,8 @@ namespace FalloutItemEditor
         }
         private WorkshopProject project;
         private GameCatalog catalog;
+        private List<string> originalRoots;
+        private string folderNotice;
         private WorkshopItem draft;
         private bool dirty;
         private bool refreshing;
@@ -550,6 +552,7 @@ namespace FalloutItemEditor
                 if (args.TabPage == savePage && !saveView.CommitPendingEdits())
                     args.Cancel = true;
             };
+            Activated += delegate { CheckExternalTranslation(); };
             FormClosing += delegate(object sender, FormClosingEventArgs args)
             {
                 if (!CanLeaveDraft() || !saveView.CanLeaveDocument())
@@ -578,9 +581,11 @@ namespace FalloutItemEditor
                 editions.SelectedIndex = gameNumber - 1;
                 platforms.SelectedIndex = platformIndex;
                 Text = "Fallout 存檔與物品編輯器 — " + GameTitle(gameNumber) + "（" + Platform + "）";
-                gamePath.Text = gameRoots[platformIndex, gameNumber - 1] ?? String.Empty;
+                gamePath.Text = originalRoots == null
+                    ? gameRoots[platformIndex, gameNumber - 1] ?? String.Empty
+                    : String.Join("  |  ", originalRoots);
                 if (translationPage != null)
-                    translationPage.SetContext(Platform, gameNumber, gamePath.Text);
+                    translationPage.SetContext(Platform, gameNumber, gamePath.Text, folderNotice);
                 projectLocation.Text = "專案檔 " + Path.GetFileName(ProjectPath);
                 projectLocation.AccessibleDescription = ProjectPath;
                 projectLocationTip.SetToolTip(projectLocation, ProjectPath);
@@ -635,17 +640,20 @@ namespace FalloutItemEditor
             GameCatalog nextCatalog = null;
             string catalogMessage = null;
             string nextRoot = gameRoots[platform, edition - 1];
+            List<string> originals = null;
+            string hint = null;
             string targetPlatform = platform == 0 ? "Steam" : "GOG";
             if (redetect || !Directory.Exists(nextRoot))
             {
-                List<string> roots = GameInstall.FindTranslatedRoots(targetPlatform, edition);
-                if (roots.Count > 1 && !roots.Contains(nextRoot, StringComparer.OrdinalIgnoreCase))
+                List<string> roots = GameInstall.FindTranslatedRoots(targetPlatform, edition, out originals);
+                if (roots.Count > 0 && !roots.Contains(nextRoot, StringComparer.OrdinalIgnoreCase))
                 {
                     nextRoot = null;
-                    catalogMessage = "找到多份 " + targetPlatform + " 繁中安裝。請按「瀏覽」選擇資料夾。";
+                    bool multiple;
+                    nextCatalog = LoadDetectedCatalog(roots, edition, targetPlatform, out catalogMessage, out multiple);
+                    if (multiple || nextCatalog != null)
+                        originals = null;
                 }
-                else if (roots.Count == 1)
-                    nextRoot = roots[0];
                 else if (!Directory.Exists(nextRoot))
                     nextRoot = null;
             }
@@ -661,6 +669,17 @@ namespace FalloutItemEditor
                 }
             }
 
+            // Original paths are for display only. Never bind saves or item edits to them.
+            if (nextRoot != null || originals == null || originals.Count == 0)
+                originals = null;
+            else if (catalogMessage == null)
+            {
+                string found = originals.Count == 1 ? "已找到原版遊戲" : "找到多份原版遊戲";
+                hint = originals.Any(path => Directory.Exists(Path.Combine(path, GameInstall.CeFolder(edition))))
+                    ? found + "，但繁中 CE 資料夾不完整。請在「繁中安裝與說明」重新安裝。"
+                    : found + "，尚未安裝繁中。可在「繁中安裝與說明」安裝。";
+            }
+
             string reopeningSlot = catalog != null && nextCatalog != null && edition == gameNumber &&
                 platform == platformIndex && String.Equals(catalog.GameRoot, nextCatalog.GameRoot,
                     StringComparison.OrdinalIgnoreCase) ? saveView.CurrentSlotId : null;
@@ -668,21 +687,97 @@ namespace FalloutItemEditor
             platformIndex = platform;
             project = nextProject;
             catalog = nextCatalog;
+            originalRoots = originals;
+            folderNotice = catalogMessage ?? hint;
             gameRoots[platform, edition - 1] = catalog == null ? nextRoot : catalog.GameRoot;
             UpdateEditionDisplay();
             RefreshProjects(0);
             LoadDraft(null, false);
             RefreshTemplates();
-            saveView.UseCatalog(catalog, SaveBackupRoot, catalogMessage, reopeningSlot);
+            saveView.UseCatalog(catalog, SaveBackupRoot, catalogMessage, reopeningSlot, hint);
             if (projectError != null)
                 SetStatus(projectError, true);
             else if (catalog != null)
                 ShowLoadedCatalog();
-            else if (catalogMessage != null)
-                SetStatus(catalogMessage, true);
+            else if (folderNotice != null)
+                SetStatus(folderNotice, catalogMessage != null);
             else
                 SetStatus("找不到 " + Platform + " 的 " + GameTitle(gameNumber) +
                     " 繁中資料夾。可按「瀏覽」或到「繁中安裝與說明」安裝。", false);
+        }
+
+        private static GameCatalog LoadDetectedCatalog(List<string> roots, int edition, string platform,
+            out string message, out bool multiple)
+        {
+            // A CE folder can pass the file checks even when its archives cannot be read.
+            GameCatalog selected = null;
+            multiple = false;
+            message = null;
+            foreach (string root in roots)
+            {
+                GameCatalog loaded;
+                try
+                {
+                    loaded = LoadMatchingCatalog(root, edition);
+                }
+                catch (Exception ex)
+                {
+                    message = "無法載入繁中 CE。" + ex.Message;
+                    continue;
+                }
+                if (selected != null)
+                {
+                    multiple = true;
+                    message = "找到多份 " + platform + " 繁中安裝。請按「瀏覽」選擇資料夾。";
+                    return null;
+                }
+                selected = loaded;
+            }
+            if (selected != null)
+                message = null;
+            return selected;
+        }
+
+        private void CheckExternalTranslation()
+        {
+            if (originalRoots == null || dirty || saveView.HasUnsavedEdits ||
+                (translationPage != null && translationPage.ActionInProgress))
+                return;
+
+            // Only consider installations under the originals already shown in this window.
+            var roots = new List<string>();
+            foreach (string original in originalRoots)
+            {
+                if (File.Exists(Path.Combine(original, ".fallout-" + gameNumber + "-zh-hant.lock")))
+                    return;
+                string path = Path.Combine(original, GameInstall.CeFolder(gameNumber));
+                if (GameInstall.FromRoot(gameNumber, path) != null)
+                    roots.Add(path);
+            }
+            if (roots.Count == 0)
+                return;
+
+            bool multiple;
+            string message;
+            GameCatalog loaded = LoadDetectedCatalog(roots, gameNumber, Platform, out message, out multiple);
+            if (loaded != null)
+            {
+                try
+                {
+                    BindGameFolder(loaded);
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    message = ex.Message;
+                }
+            }
+            if (multiple)
+                originalRoots = null;
+            folderNotice = message;
+            UpdateEditionDisplay();
+            saveView.UseCatalog(catalog, SaveBackupRoot, message);
+            SetStatus(message, true);
         }
 
         private void OnTranslationInstalled(string platform, int edition, string gameRoot)
@@ -690,7 +785,7 @@ namespace FalloutItemEditor
             if (platform != Platform || edition != gameNumber || !CanLeaveDraft() || !saveView.CanLeaveDocument())
                 return;
 
-            string ceRoot = Path.Combine(gameRoot, edition == 1 ? "Fallout_ZH_Hant" : "Fallout2_ZH_Hant");
+            string ceRoot = Path.Combine(gameRoot, GameInstall.CeFolder(edition));
             try
             {
                 BindGameFolder(LoadMatchingCatalog(ceRoot, edition));
@@ -739,6 +834,8 @@ namespace FalloutItemEditor
             if (project == null)
                 project = ProjectStore.Load(ProjectPath, gameNumber);
             catalog = loaded;
+            originalRoots = null;
+            folderNotice = null;
             gameRoots[platformIndex, gameNumber - 1] = loaded.GameRoot;
             UpdateEditionDisplay();
             RefreshProjects(0);

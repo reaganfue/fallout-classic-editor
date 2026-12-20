@@ -82,7 +82,8 @@ namespace FalloutItemEditor
             base.Dispose(disposing);
         }
 
-        public void UseCatalog(GameCatalog game, string savesBackupRoot, string error, string slotToReopen = null)
+        public void UseCatalog(GameCatalog game, string savesBackupRoot, string error, string slotToReopen = null,
+            string hint = null)
         {
             catalog = game;
             backupRoot = savesBackupRoot;
@@ -93,7 +94,7 @@ namespace FalloutItemEditor
             {
                 PopulateSlots(new List<SaveSlot>(), null);
                 DisplayDocument(null, null);
-                SetStatus(error ?? "請先選擇這一代的繁中 CE 遊戲資料夾。", error != null);
+                SetStatus(error ?? hint ?? "請先選擇這一代的繁中 CE 遊戲資料夾。", error != null);
             }
         }
 
