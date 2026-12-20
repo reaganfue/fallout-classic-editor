@@ -32,7 +32,16 @@ pause
 exit /b %FALLOUT_INSTALL_STATUS%
 
 :integrated
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -File "%~dp0..\..\scripts\Install-Translation.ps1" -Edition 1 -ConfirmTarget
+set "translation_script=%~dp0..\..\scripts\Install-Translation.ps1"
+set "errorlevel="
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -Command ^
+    "$ErrorActionPreference = 'Stop';" ^
+    "$file = Get-Item -LiteralPath $env:translation_script;" ^
+    "if ($file.PSIsContainer -or $file.LinkType -or $file.Directory.LinkType) { throw ('Expected a regular file: ' + $file.FullName) };" ^
+    "Unblock-File -LiteralPath $file.FullName"
+if not "%errorlevel%"=="0" goto finish
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -File "%translation_script%" -Edition 1 -ConfirmTarget
+:finish
 set "integration_exit=%errorlevel%"
 pause
 exit /b %integration_exit%
