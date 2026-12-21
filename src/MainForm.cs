@@ -538,6 +538,15 @@ namespace FalloutItemEditor
             platforms.SelectedIndexChanged += delegate { SwitchEdition(); };
             categories.SelectedIndexChanged += delegate { RefreshTemplates(); };
             templates.SelectedIndexChanged += delegate { UpdateControls(); };
+            HoverHelp.Bind(templates, option => HoverHelp.Item((ItemTemplate)option));
+            items.MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                int index = items.IndexFromPoint(e.Location);
+                WorkshopItem item = index < 0 ? null : ((ProjectRow)items.Items[index]).Item;
+                string text = item == null ? "" : HoverHelp.Item(item.Name, item.Description, item.Kind, item.Data);
+                if (projectLocationTip.GetToolTip(items) != text) projectLocationTip.SetToolTip(items, text);
+            };
+            items.MouseLeave += delegate { projectLocationTip.SetToolTip(items, null); };
             items.SelectedIndexChanged += delegate { SelectProject(); };
             itemName.TextChanged += delegate { MarkDirty(); };
             description.TextChanged += delegate { MarkDirty(); };
@@ -886,6 +895,7 @@ namespace FalloutItemEditor
             items.BeginUpdate();
             try
             {
+                projectLocationTip.SetToolTip(items, null);
                 items.Items.Clear();
                 if (project == null)
                     return;

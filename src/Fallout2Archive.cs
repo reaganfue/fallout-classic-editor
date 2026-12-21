@@ -88,6 +88,9 @@ namespace FalloutItemEditor
                         Offset = reader.ReadUInt32()
                     };
                     if (!relative.StartsWith(@"proto\items\", StringComparison.OrdinalIgnoreCase)
+                        && !relative.StartsWith(@"proto\scenery\", StringComparison.OrdinalIgnoreCase)
+                        && !relative.StartsWith(@"proto\critters\", StringComparison.OrdinalIgnoreCase)
+                        && !relative.StartsWith(@"art\critters\", StringComparison.OrdinalIgnoreCase)
                         && !relative.StartsWith(@"data\", StringComparison.OrdinalIgnoreCase)
                         && !relative.StartsWith(Path.GetDirectoryName(messageRelativePath) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                         continue;

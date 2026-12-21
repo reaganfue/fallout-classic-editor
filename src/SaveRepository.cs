@@ -34,7 +34,7 @@ namespace FalloutItemEditor
         private const uint MaximumSaveLength = 32 * 1024 * 1024;
         private static readonly Regex SlotPattern = new Regex(@"\ASLOT[0-9]{1,4}\z",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        private static readonly Regex SaveWriteTemporary = new Regex(
+        internal static readonly Regex SaveWriteTemporary = new Regex(
             @"\A(?:SAVE\.DAT~RF[0-9a-f]+\.TMP(?:\.TMP)?|\.fallout-items-[0-9a-f]{32}\.tmp)\z",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -78,7 +78,11 @@ namespace FalloutItemEditor
 
         public static SaveDocument Open(GameCatalog catalog, string slot)
         {
-            return SaveDocument.Load(SavePath(catalog, slot), catalog);
+            string path = SavePath(catalog, slot);
+            string notice = catalog.GameNumber == 2 ? PartyStorage.CheckPending(Path.GetDirectoryName(path), false) : null;
+            SaveDocument document = SaveDocument.Load(path, catalog);
+            document.RecoveryNotice = notice;
+            return document;
         }
 
         public static string Save(GameCatalog catalog, SaveDocument document, string backupRoot)
@@ -101,22 +105,31 @@ namespace FalloutItemEditor
         {
             string gameExe = ProjectStore.ChildPath(catalog.GameRoot, catalog.ExeName);
             ProjectStore.RequireGameClosed(gameExe);
+            string directory = Path.GetDirectoryName(path);
+            if (catalog.GameNumber == 2)
+                PartyStorage.CheckPending(directory, true);
             byte[] original = ReadSave(path);
             RequireOriginal(document, original);
 
-            byte[] edited = document.ToBytes();
-            if (SaveDocument.ReadHeader(edited).GameNumber != catalog.GameNumber)
-                throw new InvalidDataException("編輯後的存檔版本不符。");
-            if (original.SequenceEqual(edited))
-                return String.Empty;
-            if (document.HasAddedInventory)
+            bool party = document.HasPartyChanges;
+            Dictionary<string, byte[]> files = null;
+            if (party || document.HasAddedInventory)
             {
                 GameCatalog current = GameCatalog.Load(catalog.GameRoot);
                 if (current.GameNumber != catalog.GameNumber ||
                     !String.Equals(current.DataRoot, catalog.DataRoot, StringComparison.OrdinalIgnoreCase))
                     throw new IOException("遊戲的資料位置已變更。請重新選擇遊戲資料夾。");
                 document.VerifyAddedPrototypes(current);
+                if (party)
+                    files = new Dictionary<string, byte[]>(document.PartyFiles(current), StringComparer.OrdinalIgnoreCase);
             }
+            byte[] edited = document.ToBytes();
+            if (SaveDocument.ReadHeader(edited).GameNumber != catalog.GameNumber)
+                throw new InvalidDataException("編輯後的存檔版本不符。");
+            if (party)
+                files.Add(SaveFileName, edited);
+            else if (original.SequenceEqual(edited))
+                return String.Empty;
 
             string backupParent = Path.GetFullPath(backupRoot);
             string saveParent = SaveRoot(catalog).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -127,7 +140,10 @@ namespace FalloutItemEditor
             string revision = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
                 + "-" + Guid.NewGuid().ToString("N").Substring(0, 8);
             string backup = ProjectStore.ChildPath(backupParent, revision, slot);
-            CopySlot(Path.GetDirectoryName(path), backup);
+            if (party)
+                return PartyStorage.Commit(directory, backup, gameExe, document.PartySnapshot, files);
+
+            CopySlot(directory, backup);
             string backupSave = ProjectStore.ChildPath(backup, SaveFileName);
             if (!ReadSave(backupSave).SequenceEqual(original))
                 throw new IOException("存檔在備份期間已變更，請重新載入。");
@@ -180,7 +196,7 @@ namespace FalloutItemEditor
             }
         }
 
-        private static void CopySlot(string source, string destination)
+        internal static void CopySlot(string source, string destination)
         {
             ProjectStore.EnsureNoReparse(source);
             ProjectStore.EnsureNoReparse(destination);

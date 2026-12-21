@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace FalloutItemEditor
 {
-    public sealed class SaveEditorView : UserControl
+    public sealed partial class SaveEditorView : UserControl
     {
         private enum NumberGroup { Stats, Skills, Bonuses, Perks, Player, Kills, Location }
 
@@ -47,12 +47,14 @@ namespace FalloutItemEditor
         private readonly TableLayoutPanel bodyConditions = NewOptionTable();
         private readonly Label perkNote = new Label();
         private readonly Label addHint = new Label();
+        private readonly Label gunNote = new Label();
+        private readonly Button addGunArmor = new Button();
         private readonly DataGridView inventory = new DataGridView();
         private readonly TabControl details = new TabControl();
         private readonly Label character = new Label();
         private readonly Label saveState = new Label();
         private readonly Label status = new Label();
-        private readonly ToolTip statusTip = new ToolTip();
+        private readonly ToolTip statusTip = new ToolTip { AutoPopDelay = 15000 };
         private readonly Button reload = new Button();
         private readonly Button add = new Button();
         private readonly Button removeInventory = new Button();
@@ -101,7 +103,7 @@ namespace FalloutItemEditor
         public bool CommitPendingEdits()
         {
             return FinishCell(numbers) && FinishCell(inventory) && FinishCell(skills)
-                && FinishCell(bonuses) && FinishCell(perks) && FinishCell(misc);
+                && FinishCell(bonuses) && FinishCell(perks) && FinishCell(misc) && FinishPartyEdit();
         }
 
         public bool CanLeaveDocument()
@@ -210,6 +212,7 @@ namespace FalloutItemEditor
             details.TabPages.Add(BuildNumberPage("屬性加成", bonuses, "屬性加成"));
             details.TabPages.Add(BuildNumberPage("特長", perks, "特長等級", perkNote));
             details.TabPages.Add(BuildMiscPage());
+            BuildPartyPage();
             pane.Controls.Add(details, 0, 1);
 
             status.Dock = DockStyle.Fill;
@@ -243,8 +246,9 @@ namespace FalloutItemEditor
         {
             var page = new TabPage("技能");
             var wrapper = NewSplitPage();
-            ConfigureNumberGrid(skills, "技能原始值");
-            wrapper.Controls.Add(BuildGridPane("技能原始值", skills), 0, 0);
+            ConfigureNumberGrid(skills, "技能百分比");
+            skills.Columns[1].HeaderText = "技能值 (%)";
+            wrapper.Controls.Add(BuildGridPane("技能百分比（直接輸入目標，最高 200%）", skills), 0, 0);
             wrapper.Controls.Add(BuildOptionPane(new[] { "標記技能" }, new[] { taggedSkills }), 1, 0);
             page.Controls.Add(wrapper);
             return page;
@@ -284,9 +288,11 @@ namespace FalloutItemEditor
             ConfigureButton(removeInventory, "移除選取項目…", false);
             wrapper.Controls.Add(BuildGridPane("目前背包", inventory, removeInventory), 0, 0);
 
-            var addPane = NewTable(1, 10);
+            var addPane = NewTable(1, 12);
+            addPane.AutoScroll = true;
+            addPane.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             addPane.Margin = new Padding(14, 0, 0, 0);
-            for (int i = 0; i < 9; i++)
+            for (int i = 0; i < 11; i++)
                 addPane.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             addPane.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             addPane.Controls.Add(Caption("加入物品"), 0, 0);
@@ -336,6 +342,17 @@ namespace FalloutItemEditor
             addHint.Height = 42;
             addHint.ForeColor = Color.DimGray;
             addPane.Controls.Add(addHint, 0, 8);
+            gunNote.AutoSize = false;
+            gunNote.Height = 64;
+            gunNote.AutoEllipsis = true;
+            gunNote.Dock = DockStyle.Fill;
+            gunNote.ForeColor = Color.SaddleBrown;
+            gunNote.Margin = new Padding(0, 5, 6, 4);
+            addPane.Controls.Add(gunNote, 0, 9);
+            ConfigureButton(addGunArmor, "加入 1 件皮甲到背包草稿", false);
+            addGunArmor.Margin = new Padding(0, 2, 0, 3);
+            addGunArmor.Click += delegate { AddGunArmor(); };
+            addPane.Controls.Add(addGunArmor, 0, 10);
             wrapper.Controls.Add(addPane, 1, 0);
             page.Controls.Add(wrapper);
             return page;
@@ -504,6 +521,7 @@ namespace FalloutItemEditor
             addCategory.SelectedIndexChanged += delegate { RefreshAvailableItems(); };
             itemFilter.TextChanged += delegate { RefreshAvailableItems(); };
             availableItems.SelectedIndexChanged += delegate { UpdateControls(); };
+            HoverHelp.Bind(availableItems, option => HoverHelp.Item((ItemTemplate)option));
             add.Click += delegate { AddToInventory(); };
             removeInventory.Click += delegate { RemoveFromInventory(); };
             inventory.CurrentCellChanged += delegate
@@ -605,7 +623,7 @@ namespace FalloutItemEditor
         {
             SaveDocument loaded = SaveRepository.Open(catalog, slot.Id);
             DisplayDocument(loaded, slot.Id);
-            SetStatus("點選數值或數量欄即可編輯。", false);
+            SetStatus(loaded.RecoveryNotice ?? "點選數值或數量欄即可編輯。", loaded.RecoveryNotice != null);
         }
 
         private void DisplayDocument(SaveDocument current, string id)
@@ -618,11 +636,17 @@ namespace FalloutItemEditor
             RefreshNumbers();
             RefreshInventory();
             RefreshAvailableItems();
+            DisplayParty();
             UpdateControls();
         }
 
         private void WireNumberGrid(DataGridView grid)
         {
+            // In edit mode a reusable TextBox covers the cell and receives the mouse events.
+            grid.EditingControlShowing += delegate(object sender, DataGridViewEditingControlShowingEventArgs args)
+            {
+                SetFieldHelp(args.Control, grid.CurrentCell.ToolTipText);
+            };
             grid.CellValidating += delegate(object sender, DataGridViewCellValidatingEventArgs args)
             {
                 args.Cancel = !TryUpdateNumber(grid, args.RowIndex, args.ColumnIndex, args.FormattedValue);
@@ -643,7 +667,7 @@ namespace FalloutItemEditor
         {
             switch (group)
             {
-                case NumberGroup.Skills: return document.Skills;
+                case NumberGroup.Skills: return document.SkillPercentages();
                 case NumberGroup.Bonuses: return document.Bonuses;
                 case NumberGroup.Perks: return document.Perks;
                 case NumberGroup.Player: return document.PlayerDetails;
@@ -691,13 +715,68 @@ namespace FalloutItemEditor
                         : grid.Rows.Add(number.Name, number.Value);
                     DataGridViewRow row = grid.Rows[index];
                     row.Tag = new NumberBinding { Group = group, Number = number };
+                    if (group == NumberGroup.Skills)
+                    {
+                        DisplaySkill(row, number);
+                        continue;
+                    }
+                    string help = NumberHelp(group, number);
                     if (group == NumberGroup.Location && number.Index == 2 && !document.CanChangeElevation)
                     {
                         row.Cells[1].ReadOnly = true;
-                        row.Cells[1].ToolTipText = "這張地圖的存檔只包含目前的階層。";
+                        help += "\n這張地圖的存檔只包含目前的階層，無法切換。";
                     }
+                    foreach (DataGridViewCell cell in row.Cells) cell.ToolTipText = help;
                 }
             }
+        }
+
+        private string NumberHelp(NumberGroup group, SaveNumber number)
+        {
+            switch (group)
+            {
+                case NumberGroup.Stats: return document.StatDescription(number, false);
+                case NumberGroup.Bonuses: return document.StatDescription(number, true);
+                case NumberGroup.Perks: return document.PerkDescription(number);
+                case NumberGroup.Player: return number.Name + "\n" + SaveDocument.PlayerDescription(number);
+                case NumberGroup.Kills:
+                    return number.Name + "（殺敵數）\n記錄擊殺這類目標的次數。改數字不會讓地圖上的目標消失或復活。";
+                case NumberGroup.Location:
+                    return number.Name + "\n" + (number.Index == 2
+                        ? "目前地圖的樓層，從 0 開始編號。只能選存檔裡有的階層。"
+                        : "角色在這張地圖上的位置。X 和 Y 各填 0～199，兩個數字一起決定落腳點。\n座標在範圍內也可能落在牆裡，請先記下原位置。");
+                default: return String.Empty;
+            }
+        }
+
+        private void SetFieldHelp(Control control, string text)
+        {
+            control.AccessibleDescription = text;
+            statusTip.SetToolTip(control, text);
+        }
+
+        private void DisplaySkill(DataGridViewRow row, SaveNumber number)
+        {
+            row.Cells[0].Value = number.Name;
+            row.Cells[1].ReadOnly = !document.CanCalculateSkills;
+            row.Cells[1].Value = document.CanCalculateSkills ? (object)number.Value : "無法換算";
+            SetSkillHelp(row, number.Index);
+        }
+
+        private void SetSkillHelp(DataGridViewRow row, int index)
+        {
+            string text = document.SkillDescription(index);
+            row.Cells[0].ToolTipText = text;
+            row.Cells[1].ToolTipText = text;
+            if (skills.EditingControl != null && skills.CurrentCell == row.Cells[1])
+                SetFieldHelp(skills.EditingControl, text);
+        }
+
+        private void RefreshSkillValues()
+        {
+            var values = document.SkillPercentages();
+            foreach (DataGridViewRow row in skills.Rows)
+                DisplaySkill(row, values[row.Index]);
         }
 
         private static string MiscGroupName(NumberGroup group)
@@ -710,11 +789,12 @@ namespace FalloutItemEditor
             }
         }
 
-        private static void ClearOptionControls(TableLayoutPanel table)
+        private void ClearOptionControls(TableLayoutPanel table)
         {
             while (table.Controls.Count != 0)
             {
                 Control control = table.Controls[0];
+                statusTip.SetToolTip(control, null);
                 table.Controls.RemoveAt(0);
                 control.Dispose();
             }
@@ -759,6 +839,17 @@ namespace FalloutItemEditor
                         picker.Items.Add(selected);
                     }
                     picker.SelectedItem = selected;
+                    var label = Caption(row.Name);
+                    if (table == taggedSkills)
+                    {
+                        SetFieldHelp(label, "已標記的技能每次提升 2 個百分點。同一項只能選一次。\n換標記會重算技能，建議先選好標記，再填技能百分比。");
+                        HoverHelp.Bind(picker, option => document.SkillDescription(((Choice)option).Id, row.Index));
+                    }
+                    else
+                    {
+                        SetFieldHelp(label, "特性會改變角色的能力，通常有好處也有代價。\n展開選單看每一項的效果。選「無」可取消這格特性。");
+                        HoverHelp.Bind(picker, option => document.TraitDescription(((Choice)option).Id, option.ToString()));
+                    }
                     picker.SelectionChangeCommitted += delegate
                     {
                         var chosen = picker.SelectedItem as Choice;
@@ -767,6 +858,7 @@ namespace FalloutItemEditor
                         try
                         {
                             change(row.Index, chosen.Id);
+                            RefreshSkillValues();
                             MarkEdited();
                         }
                         catch (Exception error)
@@ -777,7 +869,7 @@ namespace FalloutItemEditor
                         }
                     };
                     table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                    table.Controls.Add(Caption(row.Name), 0, i);
+                    table.Controls.Add(label, 0, i);
                     table.Controls.Add(picker, 1, i);
                 }
             }
@@ -811,6 +903,7 @@ namespace FalloutItemEditor
                         AutoSize = true,
                         Margin = new Padding(0, 3, 0, 3)
                     };
+                    SetFieldHelp(check, SaveDocument.ConditionDescription(row));
                     bool reverting = false;
                     check.CheckedChanged += delegate
                     {
@@ -819,6 +912,7 @@ namespace FalloutItemEditor
                         try
                         {
                             document.SetBodyCondition(row.Index, check.Checked);
+                            RefreshSkillValues();
                             MarkEdited();
                         }
                         catch (Exception error)
@@ -853,9 +947,11 @@ namespace FalloutItemEditor
                         item.IsEquipped ? "已裝備" : String.Empty);
                     var row = inventory.Rows[index];
                     row.Tag = item;
+                    string help = HoverHelp.Item(catalog.FindItemPrototype(item.Pid));
+                    foreach (DataGridViewCell cell in row.Cells) cell.ToolTipText = help;
                     row.Cells[3].ReadOnly = !item.CanChangeQuantity;
                     if (!item.CanChangeQuantity)
-                        row.Cells[3].ToolTipText = "這個項目的數量須保留。";
+                        row.Cells[3].ToolTipText = help + "\n這個項目的數量須保留。";
                 }
             }
             finally
@@ -921,7 +1017,7 @@ namespace FalloutItemEditor
                 return true;
             var row = grid.Rows[rowIndex];
             var binding = row.Tag as NumberBinding;
-            if (binding == null)
+            if (binding == null || row.Cells[1].ReadOnly)
                 return true;
             try
             {
@@ -944,7 +1040,7 @@ namespace FalloutItemEditor
         {
             switch (group)
             {
-                case NumberGroup.Skills: document.SetSkill(index, value); break;
+                case NumberGroup.Skills: document.SetSkillPercentage(index, value); break;
                 case NumberGroup.Bonuses: document.SetBonus(index, value); break;
                 case NumberGroup.Perks: document.SetPerk(index, value); break;
                 case NumberGroup.Player: document.SetPlayerDetail(index, value); break;
@@ -952,6 +1048,8 @@ namespace FalloutItemEditor
                 case NumberGroup.Location: document.SetLocation(index, value); break;
                 default: document.SetStat(index, value); break;
             }
+            if (group == NumberGroup.Skills) SetSkillHelp(skills.Rows[index], index);
+            else RefreshSkillValues();
         }
 
         private void ValidateInventoryQuantity(object sender, DataGridViewCellValidatingEventArgs args)
@@ -1007,9 +1105,22 @@ namespace FalloutItemEditor
             var item = availableItems.SelectedItem as ItemTemplate;
             if (document == null || item == null || !CommitPendingEdits())
                 return;
+            StageInventory(item.Pid, Decimal.ToInt32(addQuantity.Value));
+        }
+
+        private void AddGunArmor()
+        {
+            if (document == null || !CommitPendingEdits() ||
+                !document.NeedsGunAnimation(availableItems.SelectedItem as ItemTemplate) ||
+                !document.CanOfferGunArmor()) return;
+            StageInventory(1, 1);
+        }
+
+        private void StageInventory(int pid, int quantity)
+        {
             try
             {
-                document.AddInventory(item.Pid, Decimal.ToInt32(addQuantity.Value));
+                document.AddInventory(pid, quantity);
                 RefreshInventory();
                 if (inventory.Rows.Count != 0)
                     inventory.CurrentCell = inventory.Rows[inventory.Rows.Count - 1].Cells[1];
@@ -1100,9 +1211,16 @@ namespace FalloutItemEditor
             }
 
             string backup;
+            string warning = null;
             try
             {
+                if (document.HasPartyChanges && !ConfirmPartySave()) return false;
                 backup = SaveRepository.Save(catalog, document, backupRoot);
+            }
+            catch (PartyStorage.CleanupException error)
+            {
+                backup = error.Backup;
+                warning = error.Message;
             }
             catch (Exception error)
             {
@@ -1121,8 +1239,8 @@ namespace FalloutItemEditor
             try
             {
                 DisplayDocument(SaveRepository.Open(catalog, CurrentSlotId), CurrentSlotId);
-                SetSaveState(caption, false);
-                SetStatus(message, false);
+                SetSaveState(warning == null ? caption : "已儲存，清理未完成", warning != null);
+                SetStatus(warning ?? message, warning != null);
             }
             catch (Exception error)
             {
@@ -1169,6 +1287,14 @@ namespace FalloutItemEditor
                 addHint.Text = "此物品的原型或腳本需要由遊戲建立，或尚未套用到遊戲。";
             else
                 addHint.Text = container ? "一次可加入 1 個空容器。" : String.Empty;
+            addHint.Visible = addHint.Text.Length != 0;
+            bool tribal = document != null && document.NeedsGunAnimation(item);
+            bool offer = tribal && document.CanOfferGunArmor();
+            gunNote.Visible = tribal;
+            gunNote.Text = !tribal ? "" : document.Inventory.Any(x => x.Pid == 1)
+                ? "背包已有皮甲。儲存後進遊戲讀檔，先穿上皮甲，再重新裝備槍枝。"
+                : "部落外觀缺少射擊動作。可先穿上皮甲再裝槍，或取得避難所服後再用槍。";
+            addGunArmor.Visible = addGunArmor.Enabled = offer;
         }
     }
 }
