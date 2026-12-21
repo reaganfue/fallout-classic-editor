@@ -53,6 +53,7 @@ namespace FalloutItemEditor
         public string GameRoot { get; private set; }
         public string DataRoot { get; private set; }
         public string MasterPath { get; private set; }
+        internal string CritterPath { get; private set; }
         public byte[] ItemsListBytes { get; private set; }
         public byte[] MessageBytes { get; private set; }
         public List<string> ItemFiles { get; private set; }
@@ -130,6 +131,8 @@ namespace FalloutItemEditor
                 throw new InvalidDataException("目前支援使用 UTF-8 及 cht 文字目錄的二代繁中 CE。");
 
             catalog.MasterPath = ResolveSettingPath(root, GetSetting(settings, "master_dat", "master.dat"));
+            if (secondGame)
+                catalog.CritterPath = ResolveSettingPath(root, GetSetting(settings, "critter_dat", "critter.dat"));
             catalog.DataRoot = ResolveSettingPath(root, GetSetting(settings, "master_patches", "data"));
             if (firstGame)
             {
@@ -145,6 +148,14 @@ namespace FalloutItemEditor
                 });
             }
             return catalog;
+        }
+
+        internal T ReadFallout2Resources<T>(Func<Func<string, int, byte[]>, T> useResources,
+            Func<string, int, byte[]> beforeMaster = null)
+        {
+            return ReadFallout2((master, patch) => useResources(
+                (relative, limit) => ReadResource(relative, limit, beforeMaster == null ? master :
+                    (name, size) => beforeMaster(name, size) ?? master(name, size), patch)));
         }
 
         private T ReadFallout2<T>(Func<Func<string, int, byte[]>, Func<string, int, byte[]>, T> useArchives)

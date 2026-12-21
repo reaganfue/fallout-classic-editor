@@ -122,7 +122,7 @@ namespace FalloutItemEditor
             int tagsStart = statsStart + statsSize + (fallout2 ? 0x4C : 0x3C);
             if (CanReadSelectionGroup(tagsStart, TaggedSkillCount, SkillCount))
             {
-                IList<SaveOption> skillOptions = ReadCharacterOptions("skill.msg", 100, SkillNames);
+                IList<SaveOption> skillOptions = ReadCharacterOptions(ReadCharacterNames("skill.msg"), 100, SkillNames);
                 TaggedSkills = BuildSelectionRows(tagsStart, TaggedSkillCount, "標記技能", skillOptions);
             }
 
@@ -161,20 +161,21 @@ namespace FalloutItemEditor
             string[] traitNames = (string[])FallbackTraitNames.Clone();
             if (fallout2)
                 traitNames[13] = "性感";
-            IList<SaveOption> traits = ReadCharacterOptions("trait.msg", 100, traitNames);
+            traitMessages = ReadCharacterNames("trait.msg");
+            IList<SaveOption> traits = ReadCharacterOptions(traitMessages, 100, traitNames);
             Traits = BuildSelectionRows(traitStart, CharacterSelectedTraitCount, "特性", traits);
         }
 
         private IList<SaveNumber> BuildPerkRows(int start, int[] ranks)
         {
-            Dictionary<int, string> localized = ReadCharacterNames("perk.msg");
+            perkMessages = ReadCharacterNames("perk.msg");
             var rows = new List<SaveNumber>(ranks.Length);
             for (int index = 0; index < ranks.Length; index++)
             {
                 int offset = start + index * 4;
                 int value = ReadAt(offset);
                 string name;
-                if (!localized.TryGetValue(101 + index, out name) || String.IsNullOrWhiteSpace(name))
+                if (!perkMessages.TryGetValue(101 + index, out name) || String.IsNullOrWhiteSpace(name))
                     name = "特長 " + index.ToString(CultureInfo.InvariantCulture);
                 rows.Add(new SaveNumber {
                     Index = index, Offset = offset, Name = name, Value = value,
@@ -184,9 +185,8 @@ namespace FalloutItemEditor
             return rows.AsReadOnly();
         }
 
-        private IList<SaveOption> ReadCharacterOptions(string fileName, int messageId, string[] fallback)
+        private IList<SaveOption> ReadCharacterOptions(Dictionary<int, string> localized, int messageId, string[] fallback)
         {
-            Dictionary<int, string> localized = ReadCharacterNames(fileName);
             var choices = new List<SaveOption> { new SaveOption(-1, "無") };
             for (int index = 0; index < fallback.Length; index++)
             {
@@ -203,7 +203,13 @@ namespace FalloutItemEditor
             string relativePath = Path.Combine(Path.GetDirectoryName(catalog.MessageRelativePath), fileName);
             try
             {
-                return GameCatalog.ReadMessageEntries(catalog.ReadEffectiveResource(relativePath), catalog.MessageEncoding);
+                byte[] data = catalog.ReadEffectiveResource(relativePath);
+                return GameCatalog.ReadMessageEntries(data, catalog.MessageEncoding);
+            }
+            catch (InvalidDataException)
+            {
+                // Optional translations may be empty on disk or contain no usable messages.
+                return new Dictionary<int, string>();
             }
             catch (IOException)
             {

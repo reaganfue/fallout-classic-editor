@@ -103,7 +103,7 @@ namespace FalloutItemEditor
         public string PlayerName { get; private set; }
         public string SaveName { get; private set; }
         public string OriginalHash { get; private set; }
-        public bool IsDirty { get { return changes.Count != 0 || addedItems.Count != 0 || removedItems.Count != 0; } }
+        public bool IsDirty { get { return changes.Count != 0 || addedItems.Count != 0 || removedItems.Count != 0 || HasPartyChanges; } }
         public IList<SaveNumber> Stats { get; private set; }
         public IList<SaveNumber> Bonuses { get; private set; }
         public IList<SaveNumber> Skills { get; private set; }
@@ -124,6 +124,7 @@ namespace FalloutItemEditor
             OriginalHash = PrototypeFields.Hash(original);
             Inventory = inventory.AsReadOnly();
             ReadPlayer();
+            ReadParty();
         }
 
         public static SaveHeader ReadHeader(byte[] bytes)
@@ -248,6 +249,41 @@ namespace FalloutItemEditor
             ItemTemplate item = catalog.FindItemPrototype(pid);
             return inventory.Count < InventoryMaxCount && catalog.IsDurablyInstalled(pid) &&
                 InventoryImportIssue(item) == null;
+        }
+
+        // Fallout 2 stock tribal sprites (hfprim and hmwarr) have spear moves but no gun moves.
+        // The inventory screen uses the equipped armor's art instead of the native appearance.
+        internal bool NeedsGunAnimation(ItemTemplate candidate)
+        {
+            if (GameNumber != 2) return false;
+            int art = ReadAt(playerStart + 0x20) & 0xFFF;
+            if (art != 61 && art != 62) return false;
+            bool hasGun = IsFirearm(candidate);
+            foreach (var item in inventory)
+            {
+                if (item.Kind == 0 && item.IsEquipped && (ReadAt(item.Offset + ItemFlagsOffset) & 0x04000000) != 0)
+                    return false;
+                if (!hasGun && item.Kind == 3) hasGun = IsFirearm(catalog.FindItemPrototype(item.Pid));
+            }
+            return hasGun;
+        }
+
+        private static bool IsFirearm(ItemTemplate item)
+        {
+            if (item == null || item.Kind != 3) return false;
+            int attacks = item.Data[0x1B];
+            int primary = attacks & 15, secondary = attacks >> 4;
+            return (primary >= 6 && primary <= 8) || (secondary >= 6 && secondary <= 8);
+        }
+
+        internal bool CanOfferGunArmor()
+        {
+            const int leather = 1;
+            ItemTemplate armor = catalog.FindItemPrototype(leather);
+            return GameNumber == 2 && armor != null && armor.Kind == 0 &&
+                (PrototypeFields.Read(armor.Data, 0x79) & 0xFFF) == 12 &&
+                (PrototypeFields.Read(armor.Data, 0x7D) & 0xFFF) == 5 &&
+                !inventory.Exists(item => item.Pid == leather) && CanAddInventory(leather);
         }
 
         public void AddInventory(int pid, int quantity)
@@ -413,7 +449,13 @@ namespace FalloutItemEditor
                 throw new InvalidDataException("存檔沒有可確認的地圖資料。");
             position += 4;
             for (int i = 0; i < maps; i++)
+            {
+                int start = position;
                 position = ReadMapNameEnd(position);
+                if (GameNumber == 2 && String.Equals(Encoding.ASCII.GetString(original, start, position - start - 1),
+                    ReadName(original, HeaderMapName, 16, Encoding.ASCII), StringComparison.OrdinalIgnoreCase))
+                    activeMapListed = true;
+            }
             ReadAt(position); // Automap saved size follows the list of maps.
             position += 4;
 
@@ -460,6 +502,7 @@ namespace FalloutItemEditor
             Skills = MakeNumbers(SkillNames, SkillCount, statsStart + SkillsOffset, 2);
             ReadCharacterPerks(statsStart, statsSize);
             ReadMisc(statsStart, statsSize);
+            ReadSkillMessages();
         }
 
         private static int ReadGlobalCount(byte[] gam)
